@@ -3,30 +3,43 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:ThreadOptimization"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:vm="clr-namespace:ThreadOptimization.ViewModels"
         xmlns:converters="clr-namespace:ThreadOptimization.Converters"
         xmlns:models="clr-namespace:ThreadOptimization.Models"
         mc:Ignorable="d"
-        Title="TEST" 
-        Height="1080" 
-        Width="1920"
-        MinHeight="720"
-        MinWidth="900"
-        Background="{StaticResource BackgroundBrush}"
+        Title="Thread Optimization"
+        Height="660"
+        Width="980"
+        MinHeight="580"
+        MinWidth="840"
+        Background="Transparent"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable, Microsoft YaHei UI, Segoe UI"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True"
         WindowStartupLocation="CenterScreen"
-        WindowStyle="SingleBorderWindow"
-        ResizeMode="CanResizeWithGrip"
+        WindowStyle="None"
+        ResizeMode="CanResize"
         Icon="Assets/app.ico"
         Closing="Window_Closing"
         StateChanged="Window_StateChanged">
-    
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="44"
+                            GlassFrameThickness="-1"
+                            ResizeBorderThickness="6"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
     <Window.DataContext>
         <vm:MainViewModel/>
     </Window.DataContext>
 
     <Window.Resources>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+        <converters:InverseBoolConverter x:Key="InverseBoolConverter"/>
         <converters:CoreTypeToColorConverter x:Key="CoreTypeToColorConverter"/>
         <converters:CoreSelectedToBackgroundConverter x:Key="CoreSelectedToBackgroundConverter"/>
         <converters:CoreSelectedToForegroundConverter x:Key="CoreSelectedToForegroundConverter"/>
@@ -34,983 +47,1265 @@
         <converters:BindingModeConverter x:Key="BindingModeConverter"/>
         <converters:VendorToVisibilityConverter x:Key="VendorToVisibilityConverter"/>
         <converters:PriorityToChineseConverter x:Key="PriorityToChineseConverter"/>
+        <converters:RuleMatchTypeToBrushConverter x:Key="RuleMatchTypeToBrushConverter"/>
+        <converters:RulePolicyToBrushConverter x:Key="RulePolicyToBrushConverter"/>
+        <converters:RuleMatchTypeToChineseConverter x:Key="RuleMatchTypeToChineseConverter"/>
+        <converters:RulePolicyToChineseConverter x:Key="RulePolicyToChineseConverter"/>
     </Window.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <Grid Margin="40,32">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="24"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="16"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="16"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="16"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="16"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="20"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <!-- 整体左右分栏容器（配合系统原生云母背景实现细腻暗色通透质感） -->
+    <Grid x:Name="RootLayout" Background="{StaticResource WindowCanvasBrush}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="206"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
 
-        <!-- 顶部标题区 -->
-        <Grid Grid.Row="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            
-            <StackPanel Grid.Column="0">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="TEST" 
-                               FontSize="32" 
-                               FontWeight="SemiBold" 
-                               Foreground="{StaticResource TextPrimaryBrush}"/>
-                    <Border Background="{StaticResource PrimaryBrush}" 
-                            CornerRadius="4" 
-                            Padding="6,2" 
-                            Margin="12,0,0,0"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="Beta" FontSize="10" Foreground="White" FontWeight="Medium"/>
-                    </Border>
-                </StackPanel>
-                <TextBlock Text="{Binding CpuName}" 
-                           FontSize="14"
-                           Foreground="{StaticResource TextSecondaryBrush}"
-                           Margin="0,6,0,0"/>
-            </StackPanel>
-            
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                <TextBlock Text="{Binding CoreSummary}" 
-                           FontSize="13"
-                           Foreground="{StaticResource TextSecondaryBrush}"
-                           VerticalAlignment="Center"
-                           Margin="0,0,16,0"/>
-                <Border Background="#007AFF" CornerRadius="6" Padding="12,6"
-                        Visibility="{Binding IsIntel, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <TextBlock Text="Intel" Foreground="White" FontWeight="Medium" FontSize="12"/>
-                </Border>
-                <Border Background="#ED1C24" CornerRadius="6" Padding="12,6"
-                        Visibility="{Binding IsAmd, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <TextBlock Text="AMD" Foreground="White" FontWeight="Medium" FontSize="12"/>
-                </Border>
-            </StackPanel>
-        </Grid>
-
-        <!-- 目标进程 + 快速预设 -->
-        <Border Grid.Row="2" Style="{StaticResource CardStyle}">
-            <StackPanel>
-                <!-- 目标进程 -->
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="80"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    
-                    <TextBlock Grid.Column="0" 
-                               Text="目标进程" 
-                               FontSize="13"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               VerticalAlignment="Center"/>
-                    
-                    <Grid Grid.Column="1">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0"
-                                 Text="{Binding TargetProcessName, UpdateSourceTrigger=PropertyChanged}"
-                                 Style="{StaticResource ModernTextBoxStyle}"/>
-                        <TextBlock Grid.Column="1" 
-                                   Text=".exe" 
-                                   Foreground="{StaticResource TextTertiaryBrush}"
-                                   VerticalAlignment="Center"
-                                   Margin="8,0,0,0"/>
-                    </Grid>
-                    
-                    <Button Grid.Column="2" Content="浏览" 
-                            Command="{Binding BrowseProcessCommand}"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Margin="16,0,8,0"/>
-                    <Button Grid.Column="3" Content="扫描" 
-                            Command="{Binding ScanProcessCommand}"
-                            Style="{StaticResource SecondaryButtonStyle}"/>
-                </Grid>
-                
-                <!-- 分隔线 -->
-                <Border Height="1" Background="#F2F2F7" Margin="0,16"/>
-                
-                <!-- 快速预设 -->
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="80"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    
-                    <TextBlock Grid.Column="0" 
-                               Text="快速预设" 
-                               FontSize="13"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               VerticalAlignment="Center"/>
-                    
-                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Presets}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Command="{Binding DataContext.ApplyPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                        CommandParameter="{Binding Type}"
-                                        Content="{Binding Name}"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Margin="0,0,8,0"
-                                        ToolTip="{Binding Description}"/>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Grid>
-            </StackPanel>
-        </Border>
-
-        <!-- 核心选择区 -->
-        <Border Grid.Row="4" Style="{StaticResource CardStyle}" MinHeight="180">
+        <!-- ==================== 左侧极简导航栏 ==================== -->
+        <Border Grid.Column="0"
+                Background="{StaticResource SidebarCanvasBrush}"
+                BorderBrush="{StaticResource SeparatorBrush}"
+                BorderThickness="0,0,1,0">
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="16"/>
+                    <RowDefinition Height="56"/>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                
-                <!-- 标题行 -->
-                <Grid Grid.Row="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    
-                    <StackPanel Grid.Column="0" Orientation="Horizontal">
-                        <TextBlock Text="核心调度池" 
-                                   FontSize="13"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                   VerticalAlignment="Center"/>
-                        
-                        <!-- 图例 -->
-                        <StackPanel Orientation="Horizontal" Margin="24,0,0,0"
-                                    Visibility="{Binding IsHybrid, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <Ellipse Width="8" Height="8" Fill="#007AFF" Margin="0,0,4,0"/>
-                            <TextBlock Text="P核" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,0,12,0"/>
-                            <Ellipse Width="8" Height="8" Fill="#30D158" Margin="0,0,4,0"
-                                     Visibility="{Binding IsIntel, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                            <TextBlock Text="E核" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}"
-                                       Visibility="{Binding IsIntel, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                        </StackPanel>
-                        
-                        <StackPanel Orientation="Horizontal" Margin="24,0,0,0"
-                                    Visibility="{Binding IsAmd, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <Ellipse Width="8" Height="8" Fill="#FF9F0A" Margin="0,0,4,0"
-                                     Visibility="{Binding IsX3D, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                            <TextBlock Text="3D" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,0,12,0"
-                                       Visibility="{Binding IsX3D, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                            <Ellipse Width="8" Height="8" Fill="#BF5AF2" Margin="0,0,4,0"/>
-                            <TextBlock Text="标准" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}"/>
-                        </StackPanel>
-                    </StackPanel>
-                    
-                    <StackPanel Grid.Column="2" Orientation="Horizontal">
-                        <!-- Intel 特定按钮 -->
-                        <StackPanel Orientation="Horizontal" 
-                                    Visibility="{Binding IsIntel, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <Button Content="P核" Command="{Binding SelectAllPCoresCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"
-                                    ToolTip="选择所有性能核心"/>
-                            <Button Content="E核" Command="{Binding SelectAllECoresCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"
-                                    ToolTip="选择所有能效核心"/>
-                        </StackPanel>
-                        
-                        <!-- AMD 特定按钮 -->
-                        <StackPanel Orientation="Horizontal" 
-                                    Visibility="{Binding IsAmd, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <Button Content="3D核心" Command="{Binding SelectVCacheCoresCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"
-                                    Visibility="{Binding IsX3D, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    ToolTip="选择带3D V-Cache的核心"/>
-                            <Button Content="标准" Command="{Binding SelectStandardCoresCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"
-                                    Visibility="{Binding IsX3D, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    ToolTip="选择标准核心"/>
-                            <Button Content="CCD0" Command="{Binding SelectCcd0Command}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"
-                                    Visibility="{Binding HasMutipleCcds, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    ToolTip="选择CCD0的所有核心"/>
-                            <Button Content="CCD1" Command="{Binding SelectCcd1Command}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"
-                                    Visibility="{Binding HasMutipleCcds, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    ToolTip="选择CCD1的所有核心"/>
-                        </StackPanel>
-                        
-                        <!-- 通用增强按钮 -->
-                        <Border Background="#F2F2F7" CornerRadius="4" Padding="2" Margin="0,0,6,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="主线程" Command="{Binding SelectPrimaryThreadsOnlyCommand}"
-                                        Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,2,0"
-                                        ToolTip="仅选择主线程（排除HT/SMT）"/>
-                                <Button Content="隔核" Command="{Binding SelectAlternatingOddCommand}"
-                                        Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,2,0"
-                                        ToolTip="隔核选择（奇数核心）"/>
-                                <Button Content="反选" Command="{Binding InvertSelectionCommand}"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        ToolTip="反转当前选择"/>
-                            </StackPanel>
-                        </Border>
-                        
-                        <Button Content="全选" Command="{Binding SelectAllCommand}"
-                                Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"
-                                ToolTip="选择所有核心"/>
-                        <Button Content="清空" Command="{Binding ClearSelectionCommand}"
-                                Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,10,0"
-                                ToolTip="清除所有选择"/>
-                        <Button Content="应用" Command="{Binding ApplySelectionCommand}"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                ToolTip="应用当前核心选择"/>
+
+                <!-- 左上角品牌标识（可拖动窗口） -->
+                <Grid Grid.Row="0" Margin="16,0,12,0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image Width="20" Height="20"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Margin="0,0,9,0">
+                            <Image.Source>
+                                <BitmapImage UriSource="pack://application:,,,/ThreadOptimization;component/Assets/app.ico"
+                                             DecodePixelWidth="32"
+                                             CacheOption="OnLoad"/>
+                            </Image.Source>
+                        </Image>
+                        <TextBlock Text="Thread Opt" FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Grid>
-                
-                <!-- 核心网格 -->
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl ItemsSource="{Binding Cores}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <ToggleButton IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                              Width="96" Height="64" Margin="4" Cursor="Hand">
-                                    <ToggleButton.ToolTip>
-                                        <ToolTip>
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13"/>
-                                                <Separator Margin="0,4"/>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="70"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                    </Grid.RowDefinitions>
-                                                    
-                                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="物理核心:" Foreground="#86868B"/>
-                                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PhysicalCoreId}"/>
-                                                    
-                                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="类型:" Foreground="#86868B"/>
-                                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TypeLabel}"/>
-                                                    
-                                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="线程:" Foreground="#86868B"/>
-                                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ThreadTypeLabel}"/>
-                                                    
-                                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="CCD/CCX:" Foreground="#86868B"/>
-                                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding CcdCcxDisplayName}"/>
-                                                    
-                                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="使用率:" Foreground="#86868B"/>
-                                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding UsageText}"/>
-                                                </Grid>
-                                            </StackPanel>
-                                        </ToolTip>
-                                    </ToggleButton.ToolTip>
-                                    <ToggleButton.Template>
-                                        <ControlTemplate TargetType="ToggleButton">
-                                            <Border x:Name="border" CornerRadius="10" BorderThickness="1.5" BorderBrush="#E5E5EA">
-                                                <Border.Background>
-                                                    <MultiBinding Converter="{StaticResource CoreSelectedToBackgroundConverter}">
-                                                        <Binding Path="IsSelected"/>
-                                                        <Binding Path="CoreType"/>
-                                                    </MultiBinding>
-                                                </Border.Background>
-                                                <Grid>
-                                                    <!-- 物理核心ID指示器（左上角） -->
-                                                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" 
-                                                            Background="#00000020" CornerRadius="0,0,6,0" Padding="4,2">
-                                                        <TextBlock Text="{Binding PhysicalCoreId, StringFormat='P{0}'}" 
-                                                                   FontSize="8" Opacity="0.7"
-                                                                   Foreground="{Binding IsSelected, Converter={StaticResource CoreSelectedToForegroundConverter}}"/>
-                                                    </Border>
-                                                    
-                                                    <!-- HT/SMT 标记（右上角） -->
-                                                    <Border HorizontalAlignment="Right" VerticalAlignment="Top" 
-                                                            Background="#FF9F0A" CornerRadius="0,10,0,6" Padding="4,2"
-                                                            Visibility="{Binding IsHyperThread, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                        <TextBlock Text="HT" FontSize="7" Foreground="White" FontWeight="SemiBold"/>
-                                                    </Border>
-                                                    
-                                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                                        <TextBlock Text="{Binding DisplayName}"
-                                                                   FontWeight="Medium" FontSize="12"
-                                                                   HorizontalAlignment="Center"
-                                                                   Foreground="{Binding IsSelected, Converter={StaticResource CoreSelectedToForegroundConverter}}"/>
-                                                        <TextBlock Text="{Binding TypeLabel}"
-                                                                   FontSize="9" Opacity="0.7"
-                                                                   HorizontalAlignment="Center" Margin="0,2,0,0"
-                                                                   Foreground="{Binding IsSelected, Converter={StaticResource CoreSelectedToForegroundConverter}}"/>
-                                                    </StackPanel>
-                                                    
-                                                </Grid>
+
+                <!-- 三个主导航页签 -->
+                <StackPanel Grid.Row="1" Margin="10,8,10,0">
+                    <Button Style="{StaticResource SidebarNavButtonStyle}"
+                            Tag="{Binding IsQuickTabActive}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE945;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                       VerticalAlignment="Center" Margin="4,0,10,0"/>
+                            <TextBlock Text="快速优化" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <Button Style="{StaticResource SidebarNavButtonStyle}"
+                            Tag="{Binding IsGamesTabActive}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="1"
+                            Margin="0,2">
+                        <Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                           VerticalAlignment="Center" Margin="4,0,10,0"/>
+                                <TextBlock Text="游戏库" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Border Background="#22C55E" CornerRadius="8" Padding="6,1"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Visibility="{Binding RunningGamesCount, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{Binding RunningGamesCount}" FontSize="10" FontWeight="SemiBold" Foreground="#09090B"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+
+                    <Button Style="{StaticResource SidebarNavButtonStyle}"
+                            Tag="{Binding IsProfilesTabActive}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="2">
+                        <Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8AB;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                           VerticalAlignment="Center" Margin="4,0,10,0"/>
+                                <TextBlock Text="分流规则" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Border Background="#2DD4BF" CornerRadius="8" Padding="6,1"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Visibility="{Binding RuleEngineManagedCount, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{Binding RuleEngineManagedCount}" FontSize="10" FontWeight="SemiBold" Foreground="#042F2E"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+
+                <!-- 左下角精密硬件仪表卡（含实时微型核心热力矩阵） -->
+                <Border Grid.Row="2"
+                        Margin="10,0,10,12"
+                        Padding="12,10"
+                        Background="{StaticResource TopLitSurfaceBrush}"
+                        BorderBrush="{StaticResource SpecularBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="11">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,4">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Intel" FontSize="10" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center"
+                                           Visibility="{Binding IsIntel, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <TextBlock Text="AMD" FontSize="10" FontWeight="SemiBold" Foreground="#F87171" VerticalAlignment="Center"
+                                           Visibility="{Binding IsAmd, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <TextBlock Text=" · 实时核心" FontSize="10" Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding OverallCpuLoadText}"
+                                       FontFamily="Cascadia Mono, Consolas" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="#2DD4BF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                        <TextBlock Text="{Binding CpuDisplayName}" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding CpuName}"/>
+                        <TextBlock Text="{Binding FriendlyCpuSummary}" FontSize="10"
+                                   Foreground="{StaticResource TextTertiaryBrush}"
+                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,9"/>
+
+                        <!-- 微型实时核心热力矩阵（按核数整齐成行，亮度随各核真实负载律动） -->
+                        <ItemsControl ItemsSource="{Binding Cores}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="{Binding MiniMatrixColumns}"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Height="8" CornerRadius="2.5" Margin="1.5"
+                                            Background="{Binding CoreType, Converter={StaticResource CoreTypeToColorConverter}}"
+                                            Opacity="{Binding ActivityOpacity}">
+                                        <Border.ToolTip>
+                                            <ToolTip>
+                                                <TextBlock FontSize="11.5">
+                                                    <Run Text="{Binding DisplayName, Mode=OneWay}" FontWeight="SemiBold"/>
+                                                    <Run Text=" ("/><Run Text="{Binding TypeLabel, Mode=OneWay}"/><Run Text=") · 负载 "/>
+                                                    <Run Text="{Binding UsageText, Mode=OneWay}" Foreground="#2DD4BF"/>
+                                                </TextBlock>
+                                            </ToolTip>
+                                        </Border.ToolTip>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ==================== 右侧主工作台 ==================== -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="30"/>
+            </Grid.RowDefinitions>
+
+            <!-- 右侧极简拖拽标题栏与窗口控制按钮 -->
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Margin="0,0,10,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource WindowControlButtonStyle}" Click="MinimizeButton_Click" ToolTip="最小化到托盘">
+                        <Path Data="M0,4.5 L9,4.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+                    </Button>
+                    <Button Style="{StaticResource WindowControlButtonStyle}" Click="MaximizeButton_Click" Margin="2,0" ToolTip="最大化 / 还原">
+                        <Border Width="8.5" Height="8.5" BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" BorderThickness="1.2" CornerRadius="1.5"/>
+                    </Button>
+                    <Button Style="{StaticResource WindowCloseButtonStyle}" Click="CloseButton_Click" ToolTip="关闭">
+                        <Path Data="M0,0 L8.5,8.5 M8.5,0 L0,8.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- 内容区（支持丝滑过渡动画） -->
+            <Grid Grid.Row="1" x:Name="PageHost">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="PageSlideTransform" Y="0"/>
+                </Grid.RenderTransform>
+
+                <!-- ==================== 页 1：快速优化（清爽一屏收齐） ==================== -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Visibility="{Binding IsQuickTabActive, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel Margin="30,4,30,24" MaxWidth="760">
+
+                        <!-- 顶栏状态与一键操作（无冗余卡片边框，干净大气） -->
+                        <Grid Margin="0,0,0,22">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- 目标程序真实图标或柔和状态徽标 -->
+                                <Grid Width="42" Height="42" Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <Border CornerRadius="11" Background="#1A1A1F" BorderBrush="#18FFFFFF" BorderThickness="1"/>
+                                    <Image Source="{Binding TargetProcessIcon}"
+                                           Width="26" Height="26"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding HasTargetProcessIcon, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    <TextBlock Text="&#xE945;" FontFamily="Segoe MDL2 Assets" FontSize="17"
+                                               Foreground="#A1A1AA" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{Binding HasTargetProcessIcon, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"/>
+                                    <!-- 右下角极简状态小圆点（运行中柔和呼吸） -->
+                                    <Grid Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-2,-2">
+                                        <Ellipse Fill="{Binding AppStatus, Converter={StaticResource AppStatusToColorConverter}}"
+                                                 Opacity="0.35" RenderTransformOrigin="0.5,0.5">
+                                            <Ellipse.RenderTransform>
+                                                <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                            </Ellipse.RenderTransform>
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsRunning}" Value="True"/>
+                                                                <Condition Binding="{Binding IsVisible, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <MultiDataTrigger.EnterActions>
+                                                                <BeginStoryboard x:Name="RunPulse">
+                                                                    <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" From="1" To="1.9" Duration="0:0:1.2"/>
+                                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" From="1" To="1.9" Duration="0:0:1.2"/>
+                                                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.45" To="0.05" Duration="0:0:1.2"/>
+                                                                    </Storyboard>
+                                                                </BeginStoryboard>
+                                                            </MultiDataTrigger.EnterActions>
+                                                            <MultiDataTrigger.ExitActions>
+                                                                <RemoveStoryboard BeginStoryboardName="RunPulse"/>
+                                                            </MultiDataTrigger.ExitActions>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <Ellipse Width="8" Height="8"
+                                                 Fill="{Binding AppStatus, Converter={StaticResource AppStatusToColorConverter}}"
+                                                 Stroke="#111113" StrokeThickness="1.5"/>
+                                    </Grid>
+                                </Grid>
+
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding HeroStatusTitle}"
+                                               FontSize="19" FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="440"/>
+                                    <TextBlock Text="{Binding HeroStatusSubtitle}"
+                                               FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}"
+                                               Margin="0,3,0,0" TextTrimming="CharacterEllipsis" MaxWidth="460"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <Button Content="{Binding PrimaryActionText}"
+                                        Tag="{Binding IsRunning}"
+                                        Command="{Binding TogglePrimaryActionCommand}"
+                                        Style="{StaticResource HeroActionButtonStyle}"
+                                        MinWidth="124"/>
+                                <TextBlock HorizontalAlignment="Center" Margin="0,5,0,0" FontSize="11" Foreground="#71717A"
+                                           Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Run Text="{Binding RunTimeText, Mode=OneWay}" Foreground="#4ADE80"/>
+                                    <Run Text=" · "/>
+                                    <Run Text="{Binding ApplyCount, Mode=OneWay}"/>
+                                    <Run Text=" 次"/>
+                                </TextBlock>
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Height="1" Background="{StaticResource SeparatorBrush}" Margin="0,0,0,20"/>
+
+                        <!-- 第 1 步：目标程序（紧凑无套娃） -->
+                        <StackPanel Margin="0,0,0,22">
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="目标程序" Style="{StaticResource SectionTitleStyle}"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Ellipse Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="#52525B"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsProcessFound}" Value="True">
+                                                        <Setter Property="Fill" Value="#22C55E"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <TextBlock Text="{Binding ProcessStatus}" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBox Grid.Column="0"
+                                         Text="{Binding TargetProcessName, UpdateSourceTrigger=PropertyChanged}"
+                                         Tag="输入程序名（如 cs2、chrome），或点击右侧直接挑选"
+                                         Style="{StaticResource ModernTextBoxStyle}"/>
+
+                                <Button Grid.Column="1"
+                                        Content="选择程序"
+                                        Command="{Binding BrowseProcessCommand}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Margin="8,0,6,0"/>
+
+                                <Button Grid.Column="2"
+                                        Content="检测"
+                                        Command="{Binding ScanProcessCommand}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        ToolTip="检测目标程序当前是否正在运行"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- 第 2 步：优化方案（4 张干净克制卡片） -->
+                        <StackPanel Margin="0,0,0,20">
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock Text="优化方案" Style="{StaticResource SectionTitleStyle}"/>
+                                <TextBlock Text="运行中切换会立即生效" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" HorizontalAlignment="Right"/>
+                            </Grid>
+
+                            <UniformGrid Columns="4" Margin="-5,0">
+                                <Button Style="{StaticResource ScenarioCardButtonStyle}"
+                                        Tag="{Binding IsGamingPresetActive}"
+                                        Command="{Binding ApplyPresetCommand}"
+                                        CommandParameter="{x:Static models:PresetType.Gaming}"
+                                        Margin="5,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Ellipse Width="7" Height="7" Fill="#38BDF8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                            <TextBlock Text="游戏加速" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        </StackPanel>
+                                        <TextBlock Text="优先性能大核或 3D 缓存核，提升响应与帧率稳定"
+                                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                                                   TextWrapping="Wrap" LineHeight="17"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Style="{StaticResource ScenarioCardButtonStyle}"
+                                        Tag="{Binding IsPowerSavePresetActive}"
+                                        Command="{Binding ApplyPresetCommand}"
+                                        CommandParameter="{x:Static models:PresetType.PowerSave}"
+                                        Margin="5,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Ellipse Width="7" Height="7" Fill="#22C55E" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                            <TextBlock Text="省电静音" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        </StackPanel>
+                                        <TextBlock Text="调度至能效核并开启系统节能，适合挂机与后台"
+                                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                                                   TextWrapping="Wrap" LineHeight="17"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Style="{StaticResource ScenarioCardButtonStyle}"
+                                        Tag="{Binding IsProductivityPresetActive}"
+                                        Command="{Binding ApplyPresetCommand}"
+                                        CommandParameter="{x:Static models:PresetType.Productivity}"
+                                        Margin="5,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Ellipse Width="7" Height="7" Fill="#A855F7" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                            <TextBlock Text="满血性能" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        </StackPanel>
+                                        <TextBlock Text="开放全部 CPU 核心全速运转，适合剪辑渲染编译"
+                                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                                                   TextWrapping="Wrap" LineHeight="17"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Style="{StaticResource ScenarioCardButtonStyle}"
+                                        Tag="{Binding IsCustomPresetActive}"
+                                        Command="{Binding ApplyPresetCommand}"
+                                        CommandParameter="{x:Static models:PresetType.Custom}"
+                                        Margin="5,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Ellipse Width="7" Height="7" Fill="#F59E0B" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                            <TextBlock Text="自定义" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        </StackPanel>
+                                        <TextBlock Text="展开下方高级区，手动勾选核心与调度策略"
+                                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                                                   TextWrapping="Wrap" LineHeight="17"/>
+                                    </StackPanel>
+                                </Button>
+                            </UniformGrid>
+                        </StackPanel>
+
+                        <!-- 简洁开关行 -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,20">
+                            <CheckBox Content="程序启动时自动优化"
+                                      IsChecked="{Binding AutoApplyOnProcessStart}"
+                                      Style="{StaticResource ModernSwitchStyle}"
+                                      Margin="0,0,26,0"/>
+                            <CheckBox Content="软件打开时自动开始"
+                                      IsChecked="{Binding AutoStartMonitoring}"
+                                      Style="{StaticResource ModernSwitchStyle}"/>
+                        </StackPanel>
+
+                        <!-- 折叠条：高级核心调校（默认收起，保持首页极度清爽） -->
+                        <Border Style="{StaticResource CardStyle}" Padding="0">
+                            <StackPanel>
+                                <Button Command="{Binding ToggleAdvancedCommand}"
+                                        Background="Transparent" BorderThickness="0"
+                                        HorizontalContentAlignment="Stretch" Cursor="Hand" FocusVisualStyle="{x:Null}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="headerBg" Background="Transparent" CornerRadius="12" Padding="16,12">
+                                                <ContentPresenter/>
                                             </Border>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="border" Property="BorderBrush" Value="#C7C7CC"/>
+                                                    <Setter TargetName="headerBg" Property="Background" Value="#0AFFFFFF"/>
                                                 </Trigger>
-                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter TargetName="border" Property="BorderBrush" Value="Transparent"/>
-                                                </DataTrigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
-                                    </ToggleButton.Template>
-                                </ToggleButton>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </Grid>
-        </Border>
-
-        <!-- 设置区 -->
-        <Border Grid.Row="6" Style="{StaticResource CardStyle}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="24"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                
-                <!-- 左侧：核心设置 -->
-                <StackPanel Grid.Column="0">
-                    <!-- 优先核心 -->
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="80"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        
-                        <TextBlock Text="优先核心" FontSize="13"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                   VerticalAlignment="Center"/>
-                        <ComboBox Grid.Column="1" 
-                                  ItemsSource="{Binding AvailablePriorityCores}"
-                                  SelectedItem="{Binding PriorityCore}"
-                                  Style="{StaticResource ModernComboBoxStyle}"
-                                  MaxWidth="180" HorizontalAlignment="Left">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding DisplayName}" FontSize="13"/>
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </Grid>
-                    
-                    <!-- 进程优先级 -->
-                    <Grid Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="80"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        
-                        <TextBlock Text="进程优先级" FontSize="13"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                   VerticalAlignment="Center"/>
-                        <ComboBox Grid.Column="1" 
-                                  ItemsSource="{Binding PriorityLevels}"
-                                  SelectedItem="{Binding SelectedPriority}"
-                                  Style="{StaticResource ModernComboBoxStyle}"
-                                  MaxWidth="160" HorizontalAlignment="Left">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding Converter={StaticResource PriorityToChineseConverter}}" FontSize="13"/>
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </Grid>
-                    
-                    <!-- 绑定模式 -->
-                    <Grid Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="80"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        
-                        <TextBlock Text="绑定模式" FontSize="13"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                   VerticalAlignment="Center"/>
-                        
-                        <WrapPanel Grid.Column="1" Orientation="Horizontal">
-                            <RadioButton Content="动态" Style="{StaticResource ModernRadioButtonStyle}"
-                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=Dynamic}"
-                                         Margin="0,0,16,4"
-                                         ToolTip="允许系统在选定核心间动态调度"/>
-                            <RadioButton Content="静态" Style="{StaticResource ModernRadioButtonStyle}"
-                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=Static}"
-                                         Margin="0,0,16,4"
-                                         ToolTip="固定绑定到选定的核心"/>
-                            <RadioButton Style="{StaticResource ModernRadioButtonStyle}"
-                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=D2}"
-                                         Margin="0,0,16,4"
-                                         ToolTip="智能动态调度，优先使用指定核心">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="D2"/>
-                                    <TextBlock Text=" β" Foreground="{StaticResource AccentBrush}" FontSize="10"/>
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton Style="{StaticResource ModernRadioButtonStyle}"
-                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=D3PowerSave}"
-                                         Margin="0,0,16,4"
-                                         ToolTip="优先使用E核，降低功耗">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="D3省电"/>
-                                    <TextBlock Text=" β" Foreground="{StaticResource AccentBrush}" FontSize="10"/>
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton Style="{StaticResource ModernRadioButtonStyle}"
-                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=RoundRobin}"
-                                         Margin="0,0,16,4"
-                                         ToolTip="在选定核心间轮流分配进程">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="轮询"/>
-                                    <TextBlock Text=" β" Foreground="{StaticResource AccentBrush}" FontSize="10"/>
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton Style="{StaticResource ModernRadioButtonStyle}"
-                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=LoadBalance}"
-                                         Margin="0,0,0,4"
-                                         ToolTip="根据核心负载动态分配到最空闲的核心">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="负载均衡"/>
-                                    <TextBlock Text=" β" Foreground="{StaticResource AccentBrush}" FontSize="10"/>
-                                </StackPanel>
-                            </RadioButton>
-                        </WrapPanel>
-                    </Grid>
-                    
-                    <!-- 自动选项 -->
-                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <CheckBox Content="自动启动监控" IsChecked="{Binding AutoStartMonitoring}"
-                                  Style="{StaticResource ModernCheckBoxStyle}" Margin="0,0,24,0"/>
-                        <CheckBox Content="检测到进程自动应用" IsChecked="{Binding AutoApplyOnProcessStart}"
-                                  Style="{StaticResource ModernCheckBoxStyle}" Margin="0,0,24,0"/>
-                        <CheckBox Content="应用到子线程" IsChecked="{Binding ApplyToChildThreads}"
-                                  Style="{StaticResource ModernCheckBoxStyle}"/>
-                    </StackPanel>
-                </StackPanel>
-                
-                <!-- 右侧：配置档案管理 -->
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="8"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="8"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    
-                    <!-- 标题 -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal">
-                        <TextBlock Text="配置档案" FontSize="13" FontWeight="Medium"
-                                   Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding Profiles.Count, StringFormat=' ({0})'}" 
-                                   FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    
-                    <!-- 档案列表 -->
-                    <ListBox Grid.Row="2" ItemsSource="{Binding Profiles}" 
-                             SelectedItem="{Binding SelectedProfile}"
-                             Background="Transparent" BorderThickness="0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             MaxHeight="100">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="#F9F9FB" CornerRadius="6" Padding="10,6" Margin="0,0,0,4">
+                                    </Button.Template>
                                     <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Medium"
-                                                       Foreground="{StaticResource TextPrimaryBrush}"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock FontSize="10" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,2,0,0">
-                                                <Run Text="{Binding ProcessName}"/>
-                                                <Run Text=" | "/>
-                                                <Run Text="{Binding SelectedCoreIndices.Count, Mode=OneWay}"/>
-                                                <Run Text="核心"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="高级核心调校" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="核心勾选、优先级与调度策略" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,10,0">
+                                                <Run Text="{Binding SelectedCoreCount, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                                <Run Text=" / "/>
+                                                <Run Text="{Binding Cores.Count, Mode=OneWay}"/>
+                                                <Run Text=" 核"/>
                                             </TextBlock>
-                                        </StackPanel>
-                                        
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button Content="加载" FontSize="10" Padding="6,2"
-                                                    Command="{Binding DataContext.LoadProfileCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0"/>
-                                            <Button Content="删除" FontSize="10" Padding="6,2"
-                                                    Command="{Binding DataContext.DeleteProfileCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource SecondaryButtonStyle}"/>
+                                            <Path Data="M0,0 L4.5,4.5 L9,0"
+                                                  Stroke="{StaticResource TextSecondaryBrush}" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                                <Path.RenderTransform>
+                                                    <RotateTransform x:Name="AdvancedChevronRotate" Angle="0"/>
+                                                </Path.RenderTransform>
+                                            </Path>
                                         </StackPanel>
                                     </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    
-                    <!-- 操作按钮 -->
-                    <StackPanel Grid.Row="4" Orientation="Horizontal">
-                        <Button Content="保存当前" Command="{Binding SaveProfileCommand}"
-                                Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"/>
-                        <Button Content="导出" Command="{Binding ExportConfigCommand}"
-                                Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"/>
-                        <Button Content="导入" Command="{Binding ImportConfigCommand}"
-                                Style="{StaticResource SecondaryButtonStyle}"/>
-                    </StackPanel>
-                </Grid>
-            </Grid>
-        </Border>
+                                </Button>
 
-        <!-- 多进程管理面板 -->
-        <Border Grid.Row="8" Style="{StaticResource CardStyle}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="16"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                
-                <!-- 左侧：进程组列表 -->
-                <Grid Grid.Column="0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="12"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    
-                    <!-- 标题栏 -->
-                    <Grid Grid.Row="0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="进程组" FontSize="13" FontWeight="Medium"
-                                       Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ProcessGroups.Count, StringFormat=' ({0})'}" 
-                                       FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <Button Content="新建" Command="{Binding CreateProcessGroupCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"/>
-                            <Button Content="全部启动" Command="{Binding StartAllProcessGroupsCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"/>
-                            <Button Content="全部停止" Command="{Binding StopAllProcessGroupsCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}"/>
-                        </StackPanel>
-                    </Grid>
-                    
-                    <!-- 进程组列表 -->
-                    <ListBox Grid.Row="2" ItemsSource="{Binding ProcessGroups}" 
-                             SelectedItem="{Binding SelectedProcessGroup}"
-                             Background="Transparent" BorderThickness="0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             MaxHeight="150">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="#F9F9FB" CornerRadius="8" Padding="12,8" Margin="0,0,0,6">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="13"
-                                                       Foreground="{StaticResource TextPrimaryBrush}"/>
-                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                                <TextBlock Text="{Binding ProcessNamesText}" FontSize="11"
-                                                           Foreground="{StaticResource TextTertiaryBrush}"
-                                                           TextTrimming="CharacterEllipsis" MaxWidth="200"/>
-                                                <TextBlock Text=" | " FontSize="11" Foreground="{StaticResource TextTertiaryBrush}"/>
-                                                <TextBlock Text="{Binding CoreCountText}" FontSize="11"
-                                                           Foreground="{StaticResource TextTertiaryBrush}"/>
+                                <!-- 高级面板内容 -->
+                                <Border x:Name="AdvancedContentPanel"
+                                        BorderBrush="{StaticResource SeparatorBrush}"
+                                        BorderThickness="0,1,0,0"
+                                        Padding="16,14,16,16"
+                                        Visibility="{Binding IsAdvancedExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="AdvancedSlideTransform" Y="0"/>
+                                    </Border.RenderTransform>
+                                    <StackPanel>
+                                        <!-- 核心快捷筛选 -->
+                                        <Grid Margin="0,0,0,12">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding IsIntel, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <Ellipse Width="6" Height="6" Fill="#38BDF8" Margin="0,0,5,0"/>
+                                                    <TextBlock Text="P核" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,0,10,0"/>
+                                                    <Ellipse Width="6" Height="6" Fill="#22C55E" Margin="0,0,5,0"
+                                                             Visibility="{Binding IsHybrid, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    <TextBlock Text="E核" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}"
+                                                               Visibility="{Binding IsHybrid, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding IsAmd, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <Ellipse Width="6" Height="6" Fill="#F59E0B" Margin="0,0,5,0"
+                                                             Visibility="{Binding IsX3D, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    <TextBlock Text="3D 缓存" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,0,10,0"
+                                                               Visibility="{Binding IsX3D, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    <Ellipse Width="6" Height="6" Fill="#A855F7" Margin="0,0,5,0"/>
+                                                    <TextBlock Text="标准核" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}"/>
+                                                </StackPanel>
                                             </StackPanel>
-                                        </StackPanel>
-                                        
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Ellipse Width="6" Height="6" Margin="0,0,6,0">
-                                                <Ellipse.Style>
-                                                    <Style TargetType="Ellipse">
-                                                        <Setter Property="Fill" Value="#AEAEB2"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsRunning}" Value="True">
-                                                                <Setter Property="Fill" Value="#30D158"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Ellipse.Style>
-                                            </Ellipse>
-                                            <Button Content="▶" FontSize="10" Padding="6,3"
-                                                    Command="{Binding DataContext.StartProcessGroupCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"
-                                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0"/>
-                                            <Button Content="■" FontSize="10" Padding="6,3"
-                                                    Command="{Binding DataContext.StopProcessGroupCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                    Style="{StaticResource DangerButtonStyle}" Margin="0,0,4,0"/>
-                                            <Button Content="✕" FontSize="10" Padding="6,3"
-                                                    Command="{Binding DataContext.DeleteProcessGroupCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource SecondaryButtonStyle}"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Grid>
-                
-                <!-- 右侧：选中组的进程管理 -->
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="12"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="8"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    
-                    <!-- 标题 -->
-                    <TextBlock Grid.Row="0" Text="组内进程" FontSize="13" FontWeight="Medium"
-                               Foreground="{StaticResource TextPrimaryBrush}"/>
-                    
-                    <!-- 添加进程 -->
-                    <Grid Grid.Row="2" Visibility="{Binding SelectedProcessGroup, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        
-                        <TextBox Text="{Binding NewProcessName, UpdateSourceTrigger=PropertyChanged}"
-                                 Style="{StaticResource ModernTextBoxStyle}"
-                                 VerticalAlignment="Center"/>
-                        <Button Grid.Column="1" Content="添加" 
-                                Command="{Binding AddProcessToGroupCommand}"
-                                Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0"/>
-                    </Grid>
-                    
-                    <!-- 进程列表 -->
-                    <ItemsControl Grid.Row="4" 
-                                  ItemsSource="{Binding SelectedProcessGroup.ProcessNames}"
-                                  Visibility="{Binding SelectedProcessGroup, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="#E8E8ED" CornerRadius="4" Padding="8,4" Margin="0,0,6,6">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="{Binding}" FontSize="12" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource TextPrimaryBrush}"/>
-                                        <Button Content="×" FontSize="11" Padding="4,0" Margin="6,0,0,0"
-                                                Background="Transparent" BorderThickness="0" Cursor="Hand"
-                                                Command="{Binding DataContext.RemoveProcessFromGroupCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding}">
-                                            <Button.Style>
-                                                <Style TargetType="Button">
-                                                    <Setter Property="Foreground" Value="#86868B"/>
-                                                    <Style.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter Property="Foreground" Value="#FF3B30"/>
-                                                        </Trigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Button.Style>
-                                        </Button>
+
+                                            <WrapPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding IsIntel, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <Button Content="仅 P核" Command="{Binding SelectAllPCoresCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"
+                                                            Visibility="{Binding IsHybrid, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    <Button Content="仅 E核" Command="{Binding SelectAllECoresCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"
+                                                            Visibility="{Binding IsHybrid, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding IsAmd, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <Button Content="3D 核心" Command="{Binding SelectVCacheCoresCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"
+                                                            Visibility="{Binding IsX3D, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    <Button Content="CCD0" Command="{Binding SelectCcd0Command}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"
+                                                            Visibility="{Binding HasMutipleCcds, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    <Button Content="CCD1" Command="{Binding SelectCcd1Command}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"
+                                                            Visibility="{Binding HasMutipleCcds, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                </StackPanel>
+                                                <Button Content="仅物理主核" Command="{Binding SelectPrimaryThreadsOnlyCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"/>
+                                                <Button Content="反选" Command="{Binding InvertSelectionCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"/>
+                                                <Button Content="全选" Command="{Binding SelectAllCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"/>
+                                                <Button Content="清空" Command="{Binding ClearSelectionCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,5,0"/>
+                                                <Button Content="应用" Command="{Binding ApplySelectionCommand}" Style="{StaticResource CompactPrimaryButtonStyle}"/>
+                                            </WrapPanel>
+                                        </Grid>
+
+                                        <!-- 核心方格 -->
+                                        <ItemsControl ItemsSource="{Binding Cores}" Margin="-3,0,-3,14">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <ToggleButton IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                  Width="76" Height="50" Margin="3" Cursor="Hand" FocusVisualStyle="{x:Null}">
+                                                        <ToggleButton.ToolTip>
+                                                            <ToolTip>
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12.5"/>
+                                                                    <Border Height="1" Background="#1AFFFFFF" Margin="0,4"/>
+                                                                    <TextBlock FontSize="11.5" Foreground="#A1A1AA">
+                                                                        <Run Text="物理核心: "/><Run Text="{Binding PhysicalCoreId, Mode=OneWay}" Foreground="#F4F4F5"/>
+                                                                        <LineBreak/>
+                                                                        <Run Text="类型: "/><Run Text="{Binding TypeLabel, Mode=OneWay}" Foreground="#F4F4F5"/>
+                                                                        <LineBreak/>
+                                                                        <Run Text="CCD/CCX: "/><Run Text="{Binding CcdCcxDisplayName, Mode=OneWay}" Foreground="#F4F4F5"/>
+                                                                        <LineBreak/>
+                                                                        <Run Text="L3 缓存: "/><Run Text="{Binding L3CacheText, Mode=OneWay}" Foreground="#F4F4F5"/>
+                                                                    </TextBlock>
+                                                                </StackPanel>
+                                                            </ToolTip>
+                                                        </ToggleButton.ToolTip>
+                                                        <ToggleButton.Template>
+                                                            <ControlTemplate TargetType="ToggleButton">
+                                                                <Border x:Name="border" CornerRadius="8" BorderThickness="1" BorderBrush="#18FFFFFF" RenderTransformOrigin="0.5,0.5">
+                                                                    <Border.RenderTransform>
+                                                                        <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                                                    </Border.RenderTransform>
+                                                                    <Border.Background>
+                                                                        <MultiBinding Converter="{StaticResource CoreSelectedToBackgroundConverter}">
+                                                                            <Binding Path="IsSelected"/>
+                                                                            <Binding Path="CoreType"/>
+                                                                        </MultiBinding>
+                                                                    </Border.Background>
+                                                                    <Grid>
+                                                                        <TextBlock Text="{Binding PhysicalCoreId, StringFormat='P{0}'}"
+                                                                                   FontSize="8.5" Opacity="0.65"
+                                                                                   HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,3,0,0"
+                                                                                   Foreground="{Binding IsSelected, Converter={StaticResource CoreSelectedToForegroundConverter}}"/>
+                                                                        <TextBlock Text="HT" FontSize="8" FontWeight="SemiBold" Opacity="0.7"
+                                                                                   HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,5,0"
+                                                                                   Foreground="{Binding IsSelected, Converter={StaticResource CoreSelectedToForegroundConverter}}"
+                                                                                   Visibility="{Binding IsHyperThread, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,6,0,0">
+                                                                            <TextBlock Text="{Binding Index, StringFormat='核 {0}'}"
+                                                                                       FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center"
+                                                                                       Foreground="{Binding IsSelected, Converter={StaticResource CoreSelectedToForegroundConverter}}"/>
+                                                                            <TextBlock Text="{Binding TypeLabel}"
+                                                                                       FontSize="9" Opacity="0.75" HorizontalAlignment="Center"
+                                                                                       Foreground="{Binding IsSelected, Converter={StaticResource CoreSelectedToForegroundConverter}}"/>
+                                                                        </StackPanel>
+                                                                    </Grid>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="border" Property="BorderBrush" Value="#55FFFFFF"/>
+                                                                    </Trigger>
+                                                                    <Trigger Property="IsPressed" Value="True">
+                                                                        <Trigger.EnterActions>
+                                                                            <BeginStoryboard>
+                                                                                <Storyboard>
+                                                                                    <DoubleAnimation Storyboard.TargetName="border" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.93" Duration="0:0:0.06"/>
+                                                                                    <DoubleAnimation Storyboard.TargetName="border" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.93" Duration="0:0:0.06"/>
+                                                                                </Storyboard>
+                                                                            </BeginStoryboard>
+                                                                        </Trigger.EnterActions>
+                                                                        <Trigger.ExitActions>
+                                                                            <BeginStoryboard>
+                                                                                <Storyboard>
+                                                                                    <DoubleAnimation Storyboard.TargetName="border" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.12"/>
+                                                                                    <DoubleAnimation Storyboard.TargetName="border" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.12"/>
+                                                                                </Storyboard>
+                                                                            </BeginStoryboard>
+                                                                        </Trigger.ExitActions>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </ToggleButton.Template>
+                                                    </ToggleButton>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <!-- 底层参数 -->
+                                        <Border Height="1" Background="{StaticResource SeparatorBrush}" Margin="0,0,0,14"/>
+                                        <Grid Margin="0,0,0,14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="16"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="20"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="优先核心" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,0,0,5"/>
+                                                <ComboBox ItemsSource="{Binding AvailablePriorityCores}" SelectedItem="{Binding PriorityCore}"
+                                                          Style="{StaticResource ModernComboBoxStyle}" Width="136">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate><TextBlock Text="{Binding DisplayName}" FontSize="12"/></DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="进程优先级" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,0,0,5"/>
+                                                <ComboBox ItemsSource="{Binding PriorityLevels}" SelectedItem="{Binding SelectedPriority}"
+                                                          Style="{StaticResource ModernComboBoxStyle}" Width="124">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate><TextBlock Text="{Binding Converter={StaticResource PriorityToChineseConverter}}" FontSize="12"/></DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="4" Content="同步应用到子线程" IsChecked="{Binding ApplyToChildThreads}"
+                                                      Style="{StaticResource ModernCheckBoxStyle}" VerticalAlignment="Bottom" Margin="0,0,0,7"/>
+                                        </Grid>
+
+                                        <TextBlock Text="调度策略" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,0,0,6"/>
+                                        <WrapPanel Orientation="Horizontal">
+                                            <RadioButton Content="智能弹性" Style="{StaticResource ModernRadioButtonStyle}" Margin="0,0,6,6"
+                                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=Dynamic}"
+                                                         ToolTip="使用 Windows CPU Sets 软亲和性，允许系统弹性调度"/>
+                                            <RadioButton Content="固定锁定" Style="{StaticResource ModernRadioButtonStyle}" Margin="0,0,6,6"
+                                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=Static}"
+                                                         ToolTip="硬亲和性掩码严格锁定在选定核心"/>
+                                            <RadioButton Content="首选核心 (D2)" Style="{StaticResource ModernRadioButtonStyle}" Margin="0,0,6,6"
+                                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=D2}"
+                                                         ToolTip="包含优先核心并设置线程 IdealProcessor"/>
+                                            <RadioButton Content="节能模式 (D3)" Style="{StaticResource ModernRadioButtonStyle}" Margin="0,0,6,6"
+                                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=D3PowerSave}"
+                                                         ToolTip="开启系统 EcoQoS 效率模式与低 IO 优先级，优先能效核"/>
+                                            <RadioButton Content="线程轮询" Style="{StaticResource ModernRadioButtonStyle}" Margin="0,0,6,6"
+                                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=RoundRobin}"
+                                                         ToolTip="将子线程首选核心轮流均匀分散到各选定核心"/>
+                                            <RadioButton Content="实时均衡" Style="{StaticResource ModernRadioButtonStyle}" Margin="0,0,0,6"
+                                                         IsChecked="{Binding SelectedBindingMode, Converter={StaticResource BindingModeConverter}, ConverterParameter=LoadBalance}"
+                                                         ToolTip="实时采样每核 CPU 负载，动态引导至最空闲核心"/>
+                                        </WrapPanel>
+
+                                        <!-- 多 NUMA 节点机器专属面板 -->
+                                        <Border Background="#12FFFFFF" CornerRadius="10" Padding="12,10" Margin="0,12,0,0"
+                                                Visibility="{Binding IsNumaSupported, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <StackPanel>
+                                                <Grid Margin="0,0,0,8">
+                                                    <StackPanel>
+                                                        <TextBlock Text="NUMA 节点优化" FontSize="12.5" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding NumaTopology}" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}"/>
+                                                    </StackPanel>
+                                                    <Button Content="一键推荐节点" Command="{Binding ApplyNumaOptimizationCommand}"
+                                                            Style="{StaticResource CompactPrimaryButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                                </Grid>
+                                                <ItemsControl ItemsSource="{Binding NumaNodes}">
+                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Button Command="{Binding DataContext.SelectNumaNodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    CommandParameter="{Binding}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" ToolTip="{Binding DetailInfo}">
+                                                                <TextBlock Text="{Binding DisplayName}"/>
+                                                            </Button>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBlock Text="{Binding CrossNumaWarning}" FontSize="11.5" Foreground="#FBBF24" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                           Visibility="{Binding CrossNumaWarning, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    
-                    <!-- 空状态提示 -->
-                    <TextBlock Grid.Row="4" Text="请选择一个进程组" FontSize="12"
-                               Foreground="{StaticResource TextTertiaryBrush}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                               Visibility="{Binding SelectedProcessGroup, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"/>
-                </Grid>
-            </Grid>
-        </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
 
-        <!-- 游戏库 & NUMA 优化 -->
-        <Border Grid.Row="10" Style="{StaticResource CardStyle}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="16"/>
-                    <ColumnDefinition Width="Auto" MinWidth="280"/>
-                </Grid.ColumnDefinitions>
-                
-                <!-- 左侧：游戏库 -->
-                <Grid Grid.Column="0">
+                <!-- ==================== 页 2：游戏库 ==================== -->
+                <Grid Margin="30,4,30,16"
+                      Visibility="{Binding IsGamesTabActive, Converter={StaticResource BoolToVisibilityConverter}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="16"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    
-                    <!-- 标题栏 -->
+
                     <Grid Grid.Row="0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="游戏库" FontSize="13" FontWeight="Medium"
-                                       Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding Games.Count, StringFormat=' ({0})'}" 
-                                       FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center"/>
-                            <Border Background="#30D158" CornerRadius="8" Padding="6,2" Margin="8,0,0,0"
-                                    Visibility="{Binding RunningGamesCount, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <TextBlock Text="{Binding RunningGamesCount, StringFormat='{}{0} 运行中'}" 
-                                           FontSize="10" Foreground="White"/>
-                            </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="游戏库" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                <TextBlock Text="{Binding Games.Count, StringFormat=' · {0} 款'}" FontSize="13" Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Bottom" Margin="4,0,0,2"/>
+                            </StackPanel>
+                            <TextBlock Text="给游戏绑定方案后，以后启动该游戏即自动优化" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                         </StackPanel>
-                        
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <Button Content="扫描游戏" Command="{Binding ScanGamesCommand}"
-                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"
-                                    IsEnabled="{Binding IsScanningGames, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"/>
-                            <ToggleButton Content="自动监控" IsChecked="{Binding IsGameMonitorEnabled}"
-                                          Style="{StaticResource ModernToggleButtonStyle}"/>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <CheckBox Content="启动游戏自动加速" IsChecked="{Binding IsGameMonitorEnabled}" Style="{StaticResource ModernSwitchStyle}" Margin="0,0,16,0"/>
+                            <Button Content="扫描游戏" Command="{Binding ScanGamesCommand}" Style="{StaticResource PrimaryButtonStyle}"
+                                    IsEnabled="{Binding IsScanningGames, Converter={StaticResource InverseBoolConverter}}"/>
                         </StackPanel>
                     </Grid>
-                    
-                    <!-- 游戏列表 -->
-                    <ListBox Grid.Row="2" ItemsSource="{Binding Games}" 
-                             SelectedItem="{Binding SelectedGame}"
-                             Background="Transparent" BorderThickness="0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             MaxHeight="150">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="#F9F9FB" CornerRadius="8" Padding="12,8" Margin="0,0,0,6">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        
-                                        <StackPanel>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="13"
-                                                           Foreground="{StaticResource TextPrimaryBrush}"
-                                                           TextTrimming="CharacterEllipsis" MaxWidth="250"/>
-                                                <Ellipse Width="6" Height="6" Margin="8,0,0,0" VerticalAlignment="Center">
+
+                    <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="10">
+                        <Grid>
+                            <!-- 骨架屏 -->
+                            <StackPanel Margin="6" Visibility="{Binding IsScanningGames, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="正在扫描本机已安装的游戏..." FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="6,2,0,10"/>
+                                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+                                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+                                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+                                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+                            </StackPanel>
+
+                            <!-- 空状态 -->
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                        Visibility="{Binding ShowEmptyGamesState, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="还没有扫描到游戏" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                <TextBlock Text="支持自动识别 Steam、Epic、WeGame、Riot、Battle.net 等平台游戏"
+                                           FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,5,0,16"/>
+                                <Button Content="立即扫描游戏" Command="{Binding ScanGamesCommand}" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Center"/>
+                            </StackPanel>
+
+                            <!-- 列表 -->
+                            <ListBox ItemsSource="{Binding Games}" SelectedItem="{Binding SelectedGame}"
+                                     Background="Transparent" BorderThickness="0"
+                                     ItemContainerStyle="{StaticResource CleanListBoxItemStyle}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     Visibility="{Binding HasGames, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#0CFFFFFF" BorderThickness="0,0,0,1" Padding="0,2,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- 游戏真实图标容器（无内嵌图标时展示极简手柄占位） -->
+                                                <Border Grid.Column="0"
+                                                        Width="36" Height="36"
+                                                        CornerRadius="9"
+                                                        Background="#12FFFFFF"
+                                                        BorderBrush="#16FFFFFF"
+                                                        BorderThickness="1"
+                                                        Margin="0,0,12,0"
+                                                        VerticalAlignment="Center">
+                                                    <Grid>
+                                                        <Image Source="{Binding GameIcon}"
+                                                               Width="26" Height="26"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                               Visibility="{Binding HasGameIcon, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                        <TextBlock Text="&#xE7FC;"
+                                                                   FontFamily="Segoe MDL2 Assets"
+                                                                   FontSize="15"
+                                                                   Foreground="#71717A"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                   Visibility="{Binding HasGameIcon, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"/>
+                                                    </Grid>
+                                                </Border>
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{Binding ExecutablePath}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource TextPrimaryBrush}"
+                                                                   TextTrimming="CharacterEllipsis" MaxWidth="300"/>
+                                                        <Border Background="#2222C55E" CornerRadius="4" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <TextBlock Text="运行中" FontSize="10" Foreground="#4ADE80"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis">
+                                                        <Run Text="{Binding PlatformName, Mode=OneWay}"/>
+                                                        <Run Text=" · "/>
+                                                        <Run Text="{Binding ProcessName, Mode=OneWay}" Foreground="#71717A"/>
+                                                        <Run Text=" · "/>
+                                                        <Run Text="{Binding ConfigSummary, Mode=OneWay}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                    </TextBlock>
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="启动" Command="{Binding DataContext.LaunchGameCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                            Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0"/>
+                                                    <Button Content="绑定方案" Command="{Binding DataContext.ConfigureGameCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                            Style="{StaticResource CompactPrimaryButtonStyle}" Margin="0,0,6,0" ToolTip="将首页当前方案保存到此游戏"/>
+                                                    <Button Content="载入" Command="{Binding DataContext.LoadGameConfigurationCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                            Visibility="{Binding HasConfiguration, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                            Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0"/>
+                                                    <Button Content="移除" Command="{Binding DataContext.RemoveGameCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                            Style="{StaticResource DangerButtonStyle}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- ==================== 页 3：Clash 风格分流规则中心 ==================== -->
+                <Grid Margin="28,4,28,16"
+                      Visibility="{Binding IsProfilesTabActive, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 顶部引擎控制头 + 三段槽轨视图切换 -->
+                    <Grid Grid.Row="0">
+                        <StackPanel VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="分流规则" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                <Border Background="#1F2DD4BF" BorderBrush="#482DD4BF" BorderThickness="1"
+                                        CornerRadius="6" Padding="7,1.5" Margin="10,0,0,0" VerticalAlignment="Center"
+                                        Visibility="{Binding IsRuleEngineEnabled, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="10.5" Foreground="#5EEAD4">
+                                        <Run Text="RUNNING · "/>
+                                        <Run Text="{Binding RuleEngineManagedCount, Mode=OneWay}"/>
+                                        <Run Text=" 进程托管中"/>
+                                    </TextBlock>
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="按顺序自上而下匹配运行中的程序，命中首条自动执行对应 CPU 策略"
+                                       FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <CheckBox Content="自动分流"
+                                      IsChecked="{Binding IsRuleEngineEnabled}"
+                                      Style="{StaticResource ModernSwitchStyle}"
+                                      Margin="0,0,14,0"/>
+
+                            <!-- 三段槽轨切换器 -->
+                            <Border Background="#0B0C0F" BorderBrush="{StaticResource SpecularBorderBrush}" BorderThickness="1"
+                                    CornerRadius="9" Padding="3">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="规则列表" Style="{StaticResource SegmentTabButtonStyle}"
+                                            Tag="{Binding IsVisualRulesMode}"
+                                            Command="{Binding SetRuleSubViewCommand}" CommandParameter="0"/>
+                                    <Button Content="YAML 源码" Style="{StaticResource SegmentTabButtonStyle}"
+                                            Tag="{Binding IsYamlEditMode}"
+                                            Command="{Binding SetRuleSubViewCommand}" CommandParameter="1" Margin="2,0"/>
+                                    <Button Content="档案与组" Style="{StaticResource SegmentTabButtonStyle}"
+                                            Tag="{Binding IsProfilesSubTabActive}"
+                                            Command="{Binding SetRuleSubViewCommand}" CommandParameter="2"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- ===== 子视图 0：可视化规则列表 ===== -->
+                    <Grid Grid.Row="2" Visibility="{Binding IsVisualRulesMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- 快速添加一行规则 -->
+                        <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="122"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="116"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <ComboBox Grid.Column="0"
+                                          ItemsSource="{Binding RuleMatchTypes}"
+                                          SelectedItem="{Binding NewRuleMatchType}"
+                                          Style="{StaticResource ModernComboBoxStyle}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Converter={StaticResource RuleMatchTypeToChineseConverter}}"
+                                                       FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+
+                                <TextBox Grid.Column="2"
+                                         Text="{Binding NewRulePattern, UpdateSourceTrigger=PropertyChanged}"
+                                         Tag="进程名 / 关键词 / 路径（如 steamapps\common）"
+                                         IsEnabled="{Binding IsNewRulePatternRequired}"
+                                         Style="{StaticResource ModernTextBoxStyle}"/>
+
+                                <Button Grid.Column="4"
+                                        Content="挑程序"
+                                        Command="{Binding PickProcessForRuleCommand}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,0"
+                                        ToolTip="从当前运行中的程序选取"/>
+
+                                <ComboBox Grid.Column="6"
+                                          ItemsSource="{Binding RulePolicies}"
+                                          SelectedItem="{Binding NewRulePolicy}"
+                                          Style="{StaticResource ModernComboBoxStyle}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Converter={StaticResource RulePolicyToChineseConverter}}" FontSize="12"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+
+                                <Button Grid.Column="8"
+                                        Content="添加规则"
+                                        Command="{Binding AddRuleCommand}"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Padding="14,0"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- 顺序规则表 -->
+                        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="8,6">
+                            <ListBox ItemsSource="{Binding Rules}"
+                                     Background="Transparent" BorderThickness="0"
+                                     ItemContainerStyle="{StaticResource CleanListBoxItemStyle}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="34"/>
+                                                <ColumnDefinition Width="116"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <!-- 启用/禁用快速切换圆点 -->
+                                            <Button Grid.Column="0"
+                                                    Command="{Binding DataContext.ToggleRuleEnabledCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource RowIconActionButtonStyle}"
+                                                    ToolTip="点击启用 / 暂停该规则" Margin="0,0,4,0">
+                                                <Ellipse Width="8" Height="8">
                                                     <Ellipse.Style>
                                                         <Style TargetType="Ellipse">
-                                                            <Setter Property="Fill" Value="Transparent"/>
+                                                            <Setter Property="Fill" Value="#3F3F46"/>
                                                             <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsRunning}" Value="True">
-                                                                    <Setter Property="Fill" Value="#30D158"/>
+                                                                <DataTrigger Binding="{Binding IsEnabled}" Value="True">
+                                                                    <Setter Property="Fill" Value="#2DD4BF"/>
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
                                                     </Ellipse.Style>
                                                 </Ellipse>
+                                            </Button>
+
+                                            <!-- 等宽序号 -->
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding OrderText}"
+                                                       FontFamily="Cascadia Mono, Consolas" FontSize="11"
+                                                       Foreground="{StaticResource TextTertiaryBrush}"
+                                                       VerticalAlignment="Center"/>
+
+                                            <!-- 规则类型彩色徽章 -->
+                                            <Border Grid.Column="2" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                    Background="#14FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                                    CornerRadius="5" Padding="7,2">
+                                                <TextBlock Text="{Binding MatchTypeBadgeText}"
+                                                           FontFamily="Cascadia Mono, Consolas" FontSize="10.5" FontWeight="SemiBold"
+                                                           Foreground="{Binding MatchType, Converter={StaticResource RuleMatchTypeToBrushConverter}}"/>
+                                            </Border>
+
+                                            <!-- 匹配表达式与备注 -->
+                                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,10,0">
+                                                <TextBlock Text="{Binding DisplayPattern}"
+                                                           FontFamily="Cascadia Mono, Consolas" FontSize="12.5"
+                                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                                           TextTrimming="CharacterEllipsis" MaxWidth="220"
+                                                           VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                                    <Setter Property="Opacity" Value="0.4"/>
+                                                                    <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Note}"
+                                                           FontSize="11" Foreground="{StaticResource TextTertiaryBrush}"
+                                                           Margin="8,0,0,0" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" MaxWidth="130"
+                                                           Visibility="{Binding Note, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                             </StackPanel>
-                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                                <Border Background="#E8E8ED" CornerRadius="3" Padding="4,1" Margin="0,0,6,0">
-                                                    <TextBlock Text="{Binding PlatformName}" FontSize="10"
-                                                               Foreground="{StaticResource TextTertiaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="{Binding ConfigSummary}" FontSize="11"
-                                                           Foreground="{StaticResource TextTertiaryBrush}"/>
+
+                                            <!-- 实时命中数胶囊 -->
+                                            <Border Grid.Column="4" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                    Background="#1A2DD4BF" CornerRadius="5" Padding="6,1.5"
+                                                    Visibility="{Binding HasHits, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <TextBlock Text="{Binding HitCountText}"
+                                                           FontFamily="Cascadia Mono, Consolas" FontSize="10" Foreground="#5EEAD4"/>
+                                            </Border>
+
+                                            <!-- 命中后策略组胶囊 -->
+                                            <Border Grid.Column="5" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                    Background="#14FFFFFF" BorderBrush="#1EFFFFFF" BorderThickness="1"
+                                                    CornerRadius="6" Padding="8,2.5" MinWidth="74">
+                                                <TextBlock Text="{Binding PolicyDisplayName}"
+                                                           FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                           Foreground="{Binding Policy, Converter={StaticResource RulePolicyToBrushConverter}}"/>
+                                            </Border>
+
+                                            <!-- 上移 / 下移 / 删除 -->
+                                            <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource RowIconActionButtonStyle}" ToolTip="上移提高优先级"
+                                                        Command="{Binding DataContext.MoveRuleUpCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}">
+                                                    <TextBlock Text="↑" FontSize="12"/>
+                                                </Button>
+                                                <Button Style="{StaticResource RowIconActionButtonStyle}" ToolTip="下移降低优先级"
+                                                        Command="{Binding DataContext.MoveRuleDownCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}">
+                                                    <TextBlock Text="↓" FontSize="12"/>
+                                                </Button>
+                                                <Button Style="{StaticResource RowIconActionButtonStyle}" ToolTip="删除此规则"
+                                                        Command="{Binding DataContext.DeleteRuleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}">
+                                                    <TextBlock Text="×" FontSize="14" Foreground="#F87171"/>
+                                                </Button>
                                             </StackPanel>
-                                        </StackPanel>
-                                        
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button Content="▶" FontSize="10" Padding="6,3" ToolTip="启动游戏"
-                                                    Command="{Binding DataContext.LaunchGameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0"/>
-                                            <Button Content="配置" FontSize="10" Padding="6,3" ToolTip="保存当前配置到此游戏"
-                                                    Command="{Binding DataContext.ConfigureGameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0"/>
-                                            <Button Content="加载" FontSize="10" Padding="6,3" ToolTip="加载此游戏的配置"
-                                                    Command="{Binding DataContext.LoadGameConfigurationCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Visibility="{Binding HasConfiguration, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0"/>
-                                            <Button Content="✕" FontSize="10" Padding="6,3" ToolTip="移除"
-                                                    Command="{Binding DataContext.RemoveGameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource SecondaryButtonStyle}"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Grid>
-                
-                <!-- 右侧：NUMA 优化 -->
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="12"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    
-                    <!-- NUMA 标题 -->
-                    <StackPanel Grid.Row="0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="NUMA 优化" FontSize="13" FontWeight="Medium"
-                                       Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                            <Border CornerRadius="4" Padding="4,1" Margin="8,0,0,0"
-                                    Visibility="{Binding IsNumaSupported, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Background" Value="#30D158"/>
-                                    </Style>
-                                </Border.Style>
-                                <TextBlock Text="支持" FontSize="10" Foreground="White"/>
-                            </Border>
-                        </StackPanel>
-                        <TextBlock Text="{Binding NumaTopology}" FontSize="11" 
-                                   Foreground="{StaticResource TextTertiaryBrush}" Margin="0,4,0,0"
-                                   TextWrapping="Wrap"/>
-                    </StackPanel>
-                    
-                    <!-- NUMA 节点选择 -->
-                    <StackPanel Grid.Row="2" Visibility="{Binding IsNumaSupported, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <TextBlock Text="选择 NUMA 节点" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-                        
-                        <ItemsControl ItemsSource="{Binding NumaNodes}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal"/>
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Command="{Binding DataContext.SelectNumaNodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            CommandParameter="{Binding}"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            Margin="0,0,8,0"
-                                            ToolTip="{Binding DetailInfo}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
-                                            <TextBlock Text="{Binding CoreCount, StringFormat=' ({0}C)'}" FontSize="10" 
-                                                       Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        
-                        <Button Content="应用 NUMA 游戏优化" Command="{Binding ApplyNumaOptimizationCommand}"
-                                Style="{StaticResource PrimaryButtonStyle}" Margin="0,12,0,0"
-                                HorizontalAlignment="Left"/>
-                        
-                        <!-- 跨 NUMA 警告 -->
-                        <Border Background="#FFF3CD" CornerRadius="6" Padding="10,6" Margin="0,12,0,0"
-                                Visibility="{Binding CrossNumaWarning, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <TextBlock Text="{Binding CrossNumaWarning}" FontSize="11" 
-                                       Foreground="#856404" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
                         </Border>
-                    </StackPanel>
-                    
-                    <!-- 不支持 NUMA 提示 -->
-                    <TextBlock Grid.Row="2" Text="当前系统不支持 NUMA 或只有单节点" FontSize="12"
-                               Foreground="{StaticResource TextTertiaryBrush}"
-                               VerticalAlignment="Center" HorizontalAlignment="Center"
-                               Visibility="{Binding IsNumaSupported, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"/>
+
+                        <!-- 底部工具行 -->
+                        <Grid Grid.Row="4">
+                            <TextBlock Text="提示：规则按序号从上到下匹配，MATCH 兜底规则请保留在最底部"
+                                       FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="恢复推荐规则" Command="{Binding ResetDefaultRulesCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0"/>
+                                <Button Content="导入 YAML" Command="{Binding ImportRulesYamlCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0"/>
+                                <Button Content="导出 YAML" Command="{Binding ExportRulesYamlCommand}" Style="{StaticResource CompactButtonStyle}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ===== 子视图 1：YAML 源码编辑（原生 Clash 语法手感） ===== -->
+                    <Grid Grid.Row="2" Visibility="{Binding IsYamlEditMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBox Grid.Row="0"
+                                 Text="{Binding RulesYamlText, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource CodeEditorTextBoxStyle}"/>
+
+                        <Border Grid.Row="1" Background="#24EF4444" BorderBrush="#55F87171" BorderThickness="1"
+                                CornerRadius="8" Padding="10,7" Margin="0,8,0,0"
+                                Visibility="{Binding YamlValidationError, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="{Binding YamlValidationError}" FontSize="12" Foreground="#FCA5A5" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <Grid Grid.Row="3">
+                            <TextBlock Text="语法：- 类型,匹配内容,策略  # 备注（支持 # - 注释禁用单条规则）"
+                                       FontFamily="Cascadia Mono, Consolas" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="导入 YAML" Command="{Binding ImportRulesYamlCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"/>
+                                <Button Content="导出 YAML" Command="{Binding ExportRulesYamlCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"/>
+                                <Button Content="校验并应用" Command="{Binding ApplyYamlRulesCommand}" Style="{StaticResource PrimaryButtonStyle}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ===== 子视图 2：配置档案与自定义进程组（兼容保留） ===== -->
+                    <Grid Grid.Row="2" Visibility="{Binding IsProfilesSubTabActive, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="42*"/>
+                            <ColumnDefinition Width="14"/>
+                            <ColumnDefinition Width="58*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource CardStyle}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="10"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="10"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="已保存配置档案" FontSize="13.5" FontWeight="SemiBold"/>
+                                <Grid Grid.Row="2">
+                                    <TextBlock Text="暂无已保存档案" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{Binding HasProfiles, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"/>
+                                    <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                                             Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource CleanListBoxItemStyle}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             Visibility="{Binding HasProfiles, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock FontSize="11" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,2,0,0">
+                                                            <Run Text="{Binding ProcessName}"/>
+                                                            <Run Text=" · "/>
+                                                            <Run Text="{Binding SelectedCoreIndices.Count, Mode=OneWay}"/>
+                                                            <Run Text=" 核"/>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="加载" Command="{Binding DataContext.LoadProfileCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                                Style="{StaticResource CompactButtonStyle}" Margin="0,0,4,0"/>
+                                                        <Button Content="删除" Command="{Binding DataContext.DeleteProfileCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                                Style="{StaticResource DangerButtonStyle}"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </Grid>
+                                <Grid Grid.Row="4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="保存当前配置" Command="{Binding SaveProfileCommand}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,0"/>
+                                    <Button Grid.Column="1" Content="导入" Command="{Binding ImportConfigCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0"/>
+                                    <Button Grid.Column="2" Content="导出" Command="{Binding ExportConfigCommand}" Style="{StaticResource SecondaryButtonStyle}"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="10"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="10"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0">
+                                    <TextBlock Text="自定义进程组" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="新建" Command="{Binding CreateProcessGroupCommand}" Style="{StaticResource CompactPrimaryButtonStyle}" Margin="0,0,6,0"/>
+                                        <Button Content="全启" Command="{Binding StartAllProcessGroupsCommand}" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0"/>
+                                        <Button Content="全停" Command="{Binding StopAllProcessGroupsCommand}" Style="{StaticResource CompactButtonStyle}"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Grid.Row="2">
+                                    <TextBlock Text="暂无进程组，推荐优先使用「规则列表」统一管理" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{Binding HasProcessGroups, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"/>
+                                    <ListBox ItemsSource="{Binding ProcessGroups}" SelectedItem="{Binding SelectedProcessGroup}"
+                                             Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource CleanListBoxItemStyle}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             Visibility="{Binding HasProcessGroups, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="12.5"/>
+                                                            <TextBlock Text="{Binding StatusText, StringFormat=' · {0}'}" FontSize="11" Foreground="#2DD4BF" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <TextBlock FontSize="11" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
+                                                            <Run Text="{Binding ProcessNamesText, Mode=OneWay}"/>
+                                                            <Run Text=" · "/>
+                                                            <Run Text="{Binding CoreCountText, Mode=OneWay}"/>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="启动" Command="{Binding DataContext.StartProcessGroupCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"
+                                                                Style="{StaticResource CompactButtonStyle}" Margin="0,0,4,0"/>
+                                                        <Button Content="停止" Command="{Binding DataContext.StopProcessGroupCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                Style="{StaticResource DangerButtonStyle}" Margin="0,0,4,0"/>
+                                                        <Button Content="删除" Command="{Binding DataContext.DeleteProcessGroupCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                                Style="{StaticResource CompactButtonStyle}"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </Grid>
+                                <Border Grid.Row="4" Background="#0DFFFFFF" CornerRadius="9" Padding="10">
+                                    <StackPanel>
+                                        <TextBlock Text="先在上方选中一个进程组再添加程序" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}"
+                                                   Visibility="{Binding SelectedProcessGroup, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"/>
+                                        <StackPanel Visibility="{Binding SelectedProcessGroup, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Text="{Binding NewProcessName, UpdateSourceTrigger=PropertyChanged}"
+                                                         Tag="输入程序名（如 obs64）"
+                                                         Style="{StaticResource ModernTextBoxStyle}"/>
+                                                <Button Grid.Column="1" Content="添加" Command="{Binding AddProcessToGroupCommand}"
+                                                        Style="{StaticResource PrimaryButtonStyle}" Margin="8,0,0,0"/>
+                                            </Grid>
+                                            <ItemsControl ItemsSource="{Binding SelectedProcessGroup.ProcessNames}">
+                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="#18FFFFFF" CornerRadius="6" Padding="8,3" Margin="0,0,6,4">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding}" FontSize="11.5" VerticalAlignment="Center"/>
+                                                                <Button Content="×" FontSize="11.5" Padding="4,0" Margin="4,0,0,0" Background="Transparent" BorderThickness="0"
+                                                                        Foreground="#9CA3AF" Cursor="Hand"
+                                                                        Command="{Binding DataContext.RemoveProcessFromGroupCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
                 </Grid>
             </Grid>
-        </Border>
 
-        <!-- 底部控制栏 -->
-        <Grid Grid.Row="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            
-            <!-- 状态 -->
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse Width="8" Height="8" 
-                         Fill="{Binding AppStatus, Converter={StaticResource AppStatusToColorConverter}}"
-                         Margin="0,0,8,0"/>
-                <TextBlock Text="{Binding StatusText}" 
-                           FontSize="13"
-                           Foreground="{StaticResource TextPrimaryBrush}"/>
-            </StackPanel>
-            
-            <!-- 运行统计 -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0"
-                        Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibilityConverter}}">
-                <TextBlock Text="运行时长" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}" 
-                           VerticalAlignment="Center" Margin="0,0,4,0"/>
-                <TextBlock Text="{Binding RunTimeText}" FontSize="12" FontWeight="Medium"
-                           Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                <TextBlock Text="应用" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}" 
-                           VerticalAlignment="Center" Margin="16,0,4,0"/>
-                <TextBlock Text="{Binding ApplyCount}" FontSize="12" FontWeight="Medium"
-                           Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                <TextBlock Text="次" FontSize="11" Foreground="{StaticResource TextTertiaryBrush}" 
-                           VerticalAlignment="Center" Margin="2,0,0,0"/>
-            </StackPanel>
-            
-            <!-- 日志 -->
-            <TextBlock Grid.Column="2" 
-                       Text="{Binding LogMessage}"
-                       Foreground="{StaticResource TextTertiaryBrush}"
-                       VerticalAlignment="Center"
-                       HorizontalAlignment="Center"
-                       FontSize="12"
-                       TextTrimming="CharacterEllipsis"/>
-            
-            <!-- 按钮 -->
-            <StackPanel Grid.Column="3" Orientation="Horizontal">
-                <Button Content="启动" 
-                        Command="{Binding ApplyConfigCommand}"
-                        Style="{StaticResource AccentButtonStyle}"
-                        IsEnabled="{Binding IsRunning, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"
-                        Margin="0,0,8,0"/>
-                <Button Content="停止" 
-                        Command="{Binding StopCommand}"
-                        Style="{StaticResource DangerButtonStyle}"
-                        IsEnabled="{Binding IsRunning}"/>
-            </StackPanel>
+            <!-- 安静极简底部日志条 -->
+            <Border Grid.Row="2" Padding="30,0" BorderBrush="{StaticResource SeparatorBrush}" BorderThickness="0,1,0,0">
+                <Grid>
+                    <TextBlock Text="{Binding LogMessage}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"
+                               HorizontalAlignment="Left" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="540"/>
+                    <TextBlock Text="最小化将驻留托盘" FontSize="11" Foreground="#71717A"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
         </Grid>
     </Grid>
-    </ScrollViewer>
 </Window>

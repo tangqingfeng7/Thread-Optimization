@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace ThreadOptimization.Models;
@@ -7,6 +9,11 @@ namespace ThreadOptimization.Models;
 /// </summary>
 public partial class ProcessGroup : ObservableObject
 {
+    public ProcessGroup()
+    {
+        _processNames.CollectionChanged += ProcessNames_CollectionChanged;
+    }
+
     /// <summary>
     /// 组ID
     /// </summary>
@@ -19,17 +26,42 @@ public partial class ProcessGroup : ObservableObject
     [ObservableProperty]
     private string _name = string.Empty;
 
+    private ObservableCollection<string> _processNames = new();
+
     /// <summary>
     /// 进程名称列表（支持多个进程）
     /// </summary>
-    [ObservableProperty]
-    private List<string> _processNames = new();
+    public ObservableCollection<string> ProcessNames
+    {
+        get => _processNames;
+        set
+        {
+            if (ReferenceEquals(_processNames, value)) return;
+
+            if (_processNames != null)
+            {
+                _processNames.CollectionChanged -= ProcessNames_CollectionChanged;
+            }
+
+            _processNames = value ?? new ObservableCollection<string>();
+            _processNames.CollectionChanged += ProcessNames_CollectionChanged;
+
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ProcessNamesText));
+        }
+    }
 
     /// <summary>
     /// 选中的核心索引
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CoreCountText))]
     private List<int> _selectedCoreIndices = new();
+
+    private void ProcessNames_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(ProcessNamesText));
+    }
 
     /// <summary>
     /// 优先核心索引

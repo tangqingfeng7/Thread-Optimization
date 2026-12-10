@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace ThreadOptimization.Models;
@@ -64,6 +66,17 @@ public partial class GameInfo : ObservableObject
     public string IconPath { get; set; } = string.Empty;
 
     /// <summary>
+    /// 运行时解析出的游戏真实图标（仅用于界面显示，不序列化保存）
+    /// </summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(HasGameIcon))]
+    private ImageSource? _gameIcon;
+
+    [JsonIgnore]
+    public bool HasGameIcon => GameIcon != null;
+
+    /// <summary>
     /// 安装路径
     /// </summary>
     public string InstallPath { get; set; } = string.Empty;
@@ -72,6 +85,7 @@ public partial class GameInfo : ObservableObject
     /// 是否已配置核心绑定
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConfigSummary))]
     private bool _hasConfiguration;
 
     /// <summary>
@@ -135,11 +149,34 @@ public partial class GameInfo : ObservableObject
     };
 
     /// <summary>
-    /// 配置摘要
+    /// 配置摘要（友好中文展示）
     /// </summary>
-    public string ConfigSummary => HasConfiguration 
-        ? $"{SelectedCoreIndices.Count} 核心 | {BindingMode}"
+    public string ConfigSummary => HasConfiguration
+        ? $"{SelectedCoreIndices.Count} 核 · {BindingModeName}"
         : "未配置";
+
+    /// <summary>
+    /// 绑定模式中文显示名称
+    /// </summary>
+    public string BindingModeName => BindingMode switch
+    {
+        BindingMode.Dynamic => "智能弹性",
+        BindingMode.Static => "固定锁定",
+        BindingMode.D2 => "首选核心",
+        BindingMode.D3PowerSave => "节能模式",
+        BindingMode.RoundRobin => "线程轮询",
+        BindingMode.LoadBalance => "实时均衡",
+        _ => BindingMode.ToString()
+    };
+
+    /// <summary>
+    /// 通知配置摘要刷新
+    /// </summary>
+    public void NotifyConfigChanged()
+    {
+        OnPropertyChanged(nameof(HasConfiguration));
+        OnPropertyChanged(nameof(ConfigSummary));
+    }
 }
 
 /// <summary>

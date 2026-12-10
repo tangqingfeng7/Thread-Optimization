@@ -1,234 +1,178 @@
 <Window x:Class="ThreadOptimization.Views.ProcessSelectorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="选择进程" 
-        Height="560" 
-        Width="520"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:converters="clr-namespace:ThreadOptimization.Converters"
+        Title="选择程序"
+        Height="540"
+        Width="500"
         WindowStartupLocation="CenterOwner"
-        Background="#F5F5F7"
+        Background="Transparent"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable, Microsoft YaHei UI, Segoe UI"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True"
+        WindowStyle="None"
         ResizeMode="NoResize"
-        ShowInTaskbar="False">
-    
-    <Grid Margin="20">
+        ShowInTaskbar="False"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="44"
+                            GlassFrameThickness="-1"
+                            ResizeBorderThickness="0"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+    </Window.Resources>
+
+    <Grid x:Name="DialogRoot" Background="{StaticResource DialogCanvasBrush}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="46"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        
-        <!-- 搜索框 -->
-        <Border Grid.Row="0" 
-                Background="White" 
-                CornerRadius="10" 
-                Padding="4"
-                Margin="0,0,0,16">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="12" ShadowDepth="1" Opacity="0.08"/>
-            </Border.Effect>
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                
-                <TextBlock Grid.Column="0" 
-                           Text="&#xE721;" 
-                           FontFamily="Segoe MDL2 Assets" 
-                           FontSize="16"
-                           Foreground="#86868B"
-                           VerticalAlignment="Center"
-                           Margin="12,0,8,0"/>
-                
-                <TextBox x:Name="SearchBox"
-                         Grid.Column="1"
-                         Text=""
-                         FontSize="14"
-                         VerticalAlignment="Center"
-                         BorderThickness="0"
-                         Background="Transparent"
-                         TextChanged="SearchBox_TextChanged">
-                    <TextBox.Style>
-                        <Style TargetType="TextBox">
-                            <Setter Property="Padding" Value="4,10"/>
-                        </Style>
-                    </TextBox.Style>
-                </TextBox>
-                
-                <Button Grid.Column="2" 
-                        Content="刷新" 
-                        Click="RefreshButton_Click"
-                        Padding="16,8"
-                        Margin="8,4"
-                        Background="#007AFF"
-                        Foreground="White"
-                        BorderThickness="0"
-                        Cursor="Hand">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="border" 
-                                    Background="{TemplateBinding Background}" 
-                                    CornerRadius="8"
-                                    Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="border" Property="Background" Value="#0056B3"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                </Button>
-            </Grid>
-        </Border>
-        
-        <!-- 进程列表 -->
-        <Border Grid.Row="1" 
-                Background="White" 
-                CornerRadius="14"
-                Margin="0,0,0,16">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="20" ShadowDepth="2" Opacity="0.08"/>
-            </Border.Effect>
+
+        <!-- 顶部极简标题栏 -->
+        <Grid Grid.Row="0" Margin="18,0,10,0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="选择运行中的程序" FontSize="13.5" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                <TextBlock Text="双击快速选中" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}"
+                           Margin="10,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <Button Style="{StaticResource WindowCloseButtonStyle}"
+                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                    Click="CancelButton_Click">
+                <Path Data="M0,0 L8.5,8.5 M8.5,0 L0,8.5"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                      StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Button>
+        </Grid>
+
+        <!-- 紧凑 36px 搜索行 -->
+        <Grid Grid.Row="1" Margin="16,4,16,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBox x:Name="SearchBox"
+                     Grid.Column="0"
+                     Tag="搜索程序名称或窗口标题..."
+                     Style="{StaticResource ModernTextBoxStyle}"
+                     TextChanged="SearchBox_TextChanged"/>
+
+            <Button Grid.Column="1"
+                    Content="刷新"
+                    Click="RefreshButton_Click"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Margin="8,0,0,0"/>
+        </Grid>
+
+        <!-- 清爽无套娃进程列表 -->
+        <Grid Grid.Row="2" Margin="10,0,10,0">
+            <!-- 异步加载骨架占位 -->
+            <StackPanel x:Name="LoadingPanel" Margin="6,2,6,0" Visibility="Visible">
+                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+                <ContentControl Style="{StaticResource SkeletonCardStyle}"/>
+            </StackPanel>
+
             <ListBox x:Name="ProcessList"
                      BorderThickness="0"
                      Background="Transparent"
+                     ItemContainerStyle="{StaticResource CleanListBoxItemStyle}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     MouseDoubleClick="ProcessList_MouseDoubleClick">
+                     MouseDoubleClick="ProcessList_MouseDoubleClick"
+                     Visibility="Collapsed">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Grid Margin="8,6">
+                        <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            
-                            <Border Grid.Column="0" 
-                                    Width="36" Height="36" 
-                                    CornerRadius="8" 
-                                    Background="#F5F5F7"
-                                    Margin="0,0,14,0">
-                                <TextBlock Text="&#xE7C3;" 
-                                           FontFamily="Segoe MDL2 Assets"
-                                           FontSize="16"
-                                           Foreground="#86868B"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"/>
-                            </Border>
-                            
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Name}" 
-                                           FontWeight="Medium"
-                                           FontSize="14"
-                                           Foreground="#1D1D1F"/>
-                                <TextBlock Text="{Binding WindowTitle}" 
-                                           FontSize="12"
-                                           Foreground="#86868B"
+
+                            <!-- 真实应用高清原图标（无图标的系统后台进程才显示中性占位） -->
+                            <Grid Grid.Column="0" Width="30" Height="30" Margin="0,0,12,0" VerticalAlignment="Center">
+                                <Image Source="{Binding AppIcon}"
+                                       Width="26" Height="26"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                       Visibility="{Binding HasAppIcon, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <Border Width="26" Height="26" CornerRadius="6" Background="#16FFFFFF"
+                                        Visibility="{Binding HasAppIcon, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}">
+                                    <TextBlock Text="&#xE756;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                               Foreground="#71717A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+
+                            <!-- 严格左对齐的标题与副标题 -->
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Margin="0,0,12,0">
+                                <TextBlock Text="{Binding ProcessName}"
+                                           FontWeight="SemiBold"
+                                           FontSize="13"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           HorizontalAlignment="Left"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding WindowTitle}"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           HorizontalAlignment="Left"
                                            TextTrimming="CharacterEllipsis"
-                                           MaxWidth="280"/>
+                                           Margin="0,2,0,0"
+                                           Visibility="{Binding WindowTitle, Converter={StaticResource BoolToVisibilityConverter}}"/>
                             </StackPanel>
-                            
-                            <TextBlock Grid.Column="2" 
-                                       Text="{Binding Id, StringFormat=PID: {0}}"
+
+                            <TextBlock Grid.Column="2"
+                                       Text="{Binding ProcessId, StringFormat='PID {0}'}"
                                        FontSize="11"
-                                       Foreground="#86868B"
+                                       Foreground="{StaticResource TextTertiaryBrush}"
                                        VerticalAlignment="Center"/>
                         </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                        <Setter Property="Padding" Value="8,4"/>
-                        <Setter Property="Margin" Value="6,2"/>
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="border" 
-                                            Background="Transparent" 
-                                            CornerRadius="10"
-                                            Padding="{TemplateBinding Padding}">
-                                        <ContentPresenter/>
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="border" Property="Background" Value="#F5F5F7"/>
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="border" Property="Background" Value="#E5F1FF"/>
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </ListBox.ItemContainerStyle>
             </ListBox>
-        </Border>
-        
-        <!-- 按钮 -->
-        <Grid Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            
-            <Button Grid.Column="1" 
-                    Content="取消" 
-                    Click="CancelButton_Click"
-                    Padding="24,10"
-                    Background="#F5F5F7"
-                    Foreground="#1D1D1F"
-                    BorderThickness="0"
-                    Margin="0,0,10,0"
-                    Cursor="Hand">
-                <Button.Template>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="border" 
-                                Background="{TemplateBinding Background}" 
-                                CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#E8E8ED"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Button.Template>
-            </Button>
-            
-            <Button Grid.Column="2" 
-                    Content="选择" 
-                    Click="SelectButton_Click"
-                    Padding="24,10"
-                    Background="#007AFF"
-                    Foreground="White"
-                    BorderThickness="0"
-                    Cursor="Hand">
-                <Button.Template>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="border" 
-                                Background="{TemplateBinding Background}" 
-                                CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.15" Color="#007AFF"/>
-                            </Border.Effect>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#0056B3"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Button.Template>
-            </Button>
         </Grid>
+
+        <!-- 底部简洁栏 -->
+        <Border Grid.Row="3" BorderBrush="{StaticResource SeparatorBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <CheckBox x:Name="ShowAllCheckBox"
+                          Grid.Column="0"
+                          Content="显示后台进程"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource ModernSwitchStyle}"
+                          Checked="ShowAllCheckBox_Changed"
+                          Unchecked="ShowAllCheckBox_Changed"/>
+
+                <Button Grid.Column="1"
+                        Content="取消"
+                        Click="CancelButton_Click"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Margin="0,0,8,0"/>
+
+                <Button Grid.Column="2"
+                        Content="选择"
+                        Click="SelectButton_Click"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        MinWidth="76"/>
+            </Grid>
+        </Border>
     </Grid>
 </Window>

@@ -1,5 +1,5 @@
-using System.Management;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using ThreadOptimization.Models;
 
 namespace ThreadOptimization.Services;
@@ -58,16 +58,59 @@ public class CpuService
         // 后续数据根据 Relationship 类型不同而不同
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CACHE_RELATIONSHIP_HEADER
+    {
+        public byte Level;
+        public byte Associativity;
+        public ushort LineSize;
+        public uint CacheSize;
+        public uint Type;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 18)]
+        public byte[] Reserved;
+        public ushort GroupCount;
+        // 后接 Math.Max(1, GroupCount) 个 GROUP_AFFINITY
+    }
+
     // 核心拓扑信息
     private class CoreTopologyInfo
     {
         public int LogicalIndex { get; set; }
+        public int ProcessorGroup { get; set; }
         public int PhysicalCoreId { get; set; }
-        public byte EfficiencyClass { get; set; } // 0 = E核, 1 = P核 (Intel混合架构)
+        public byte EfficiencyClass { get; set; } // 0 = 最低能效级，最大值 = 性能核
         public bool IsHyperThread { get; set; }
     }
 
+    // L3 缓存域信息（用于精确识别 AMD CCD/CCX 与 3D V-Cache）
+    private class L3CacheDomainInfo
+    {
+        public uint CacheSizeBytes { get; set; }
+        public List<int> LogicalCoreIndices { get; set; } = new();
+    }
+
     #endregion
+
+    /// <summary>
+    /// 从注册表读取 CPU 型号名称（避免启动 WMI 带来的延迟和内存开销）
+    /// </summary>
+    private static string GetCpuNameFromRegistry()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            var name = key?.GetValue("ProcessorNameString")?.ToString()?.Trim();
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                return name;
+            }
+        }
+        catch
+        {
+            // 忽略读取异常
+        }
+        return "Unknown CPU";
+    }
 
     /// <summary>
     /// 获取 CPU 信息
@@ -76,25 +119,17 @@ public class CpuService
     {
         var cpuInfo = new CpuInfo
         {
-            LogicalProcessorCount = Environment.ProcessorCount
+            LogicalProcessorCount = Environment.ProcessorCount,
+            Name = GetCpuNameFromRegistry()
         };
 
-        // 获取 CPU 型号名称和物理核心数
-        try
-        {
-            using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_Processor");
-            foreach (var obj in searcher.Get())
-            {
-                cpuInfo.Name = obj["Name"]?.ToString() ?? "Unknown CPU";
-                cpuInfo.PhysicalCoreCount = Convert.ToInt32(obj["NumberOfCores"]);
-                break;
-            }
-        }
-        catch
-        {
-            cpuInfo.Name = "Unknown CPU";
-            cpuInfo.PhysicalCoreCount = cpuInfo.LogicalProcessorCount / 2;
-        }
+        // 使用 Windows 原生 API 获取真实核心拓扑与 L3 缓存域
+        var coreTopology = GetCoreTopologyFromApi();
+        var l3Domains = GetL3CacheDomainsFromApi();
+
+        cpuInfo.PhysicalCoreCount = coreTopology != null && coreTopology.Count > 0
+            ? coreTopology.Select(t => t.PhysicalCoreId).Distinct().Count()
+            : Math.Max(1, cpuInfo.LogicalProcessorCount / 2);
 
         // 检测 CPU 制造商
         cpuInfo.Vendor = DetectCpuVendor(cpuInfo.Name);
@@ -102,25 +137,27 @@ public class CpuService
         // 检测是否支持 SMT/超线程
         cpuInfo.HasSmt = cpuInfo.LogicalProcessorCount > cpuInfo.PhysicalCoreCount;
 
-        // 尝试使用 Windows API 获取真实的核心拓扑
-        var coreTopology = GetCoreTopologyFromApi();
-
         // 根据制造商处理
         if (cpuInfo.Vendor == CpuVendor.Intel)
         {
-            cpuInfo.IsHybridArchitecture = IsIntelHybridCpu(cpuInfo.Name);
+            bool topologyShowsHybrid = coreTopology != null &&
+                coreTopology.Select(t => t.EfficiencyClass).Distinct().Count() > 1;
+            cpuInfo.IsHybridArchitecture = topologyShowsHybrid || IsIntelHybridCpu(cpuInfo.Name);
+
             if (cpuInfo.IsHybridArchitecture)
             {
                 if (coreTopology != null && coreTopology.Count > 0)
                 {
-                    // 使用 API 获取的真实拓扑生成核心列表
-                    GenerateIntelHybridCoreListFromTopology(cpuInfo, coreTopology);
+                    GenerateIntelHybridCoreListFromTopology(cpuInfo, coreTopology, l3Domains);
                 }
                 else
                 {
-                    // 后备：使用配置表
                     GenerateIntelHybridCoreList(cpuInfo);
                 }
+            }
+            else if (coreTopology != null && coreTopology.Count > 0)
+            {
+                GenerateTraditionalCoreListFromTopology(cpuInfo, coreTopology, l3Domains, CoreType.Unknown);
             }
             else
             {
@@ -131,7 +168,19 @@ public class CpuService
         {
             cpuInfo.IsX3D = IsAmdX3DCpu(cpuInfo.Name);
             cpuInfo.IsHybridArchitecture = cpuInfo.IsX3D;
-            GenerateAmdCoreList(cpuInfo);
+
+            if (coreTopology != null && coreTopology.Count > 0)
+            {
+                GenerateAmdCoreListFromTopology(cpuInfo, coreTopology, l3Domains);
+            }
+            else
+            {
+                GenerateAmdCoreList(cpuInfo);
+            }
+        }
+        else if (coreTopology != null && coreTopology.Count > 0)
+        {
+            GenerateTraditionalCoreListFromTopology(cpuInfo, coreTopology, l3Domains, CoreType.Unknown);
         }
         else
         {
@@ -177,26 +226,32 @@ public class CpuService
                         IntPtr procRelPtr = buffer + offset + Marshal.SizeOf<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>();
                         var procRel = Marshal.PtrToStructure<PROCESSOR_RELATIONSHIP>(procRelPtr);
 
-                        // 读取 GROUP_AFFINITY
-                        IntPtr groupAffinityPtr = procRelPtr + Marshal.SizeOf<PROCESSOR_RELATIONSHIP>();
-                        var groupAffinity = Marshal.PtrToStructure<GROUP_AFFINITY>(groupAffinityPtr);
-
-                        // 解析掩码获取逻辑处理器索引
-                        ulong mask = groupAffinity.Mask.ToUInt64();
+                        // 支持多处理器组（> 64 逻辑核心）
+                        int groupCount = Math.Max(1, (int)procRel.GroupCount);
+                        int groupAffinitySize = Marshal.SizeOf<GROUP_AFFINITY>();
+                        IntPtr groupBasePtr = procRelPtr + Marshal.SizeOf<PROCESSOR_RELATIONSHIP>();
                         bool isFirstThread = true;
 
-                        for (int bit = 0; bit < 64; bit++)
+                        for (int g = 0; g < groupCount; g++)
                         {
-                            if ((mask & (1UL << bit)) != 0)
+                            var groupAffinity = Marshal.PtrToStructure<GROUP_AFFINITY>(groupBasePtr + g * groupAffinitySize);
+                            ulong mask = groupAffinity.Mask.ToUInt64();
+                            int groupOffset = groupAffinity.Group * 64;
+
+                            for (int bit = 0; bit < 64; bit++)
                             {
-                                result.Add(new CoreTopologyInfo
+                                if ((mask & (1UL << bit)) != 0)
                                 {
-                                    LogicalIndex = bit,
-                                    PhysicalCoreId = physicalCoreId,
-                                    EfficiencyClass = procRel.EfficiencyClass,
-                                    IsHyperThread = !isFirstThread
-                                });
-                                isFirstThread = false;
+                                    result.Add(new CoreTopologyInfo
+                                    {
+                                        LogicalIndex = groupOffset + bit,
+                                        ProcessorGroup = groupAffinity.Group,
+                                        PhysicalCoreId = physicalCoreId,
+                                        EfficiencyClass = procRel.EfficiencyClass,
+                                        IsHyperThread = !isFirstThread
+                                    });
+                                    isFirstThread = false;
+                                }
                             }
                         }
 
@@ -220,14 +275,131 @@ public class CpuService
     }
 
     /// <summary>
+    /// 使用 Windows API 获取 L3 缓存拓扑域（用于精确识别 AMD CCD/CCX 与 3D V-Cache）
+    /// </summary>
+    private List<L3CacheDomainInfo> GetL3CacheDomainsFromApi()
+    {
+        var domains = new List<L3CacheDomainInfo>();
+        try
+        {
+            uint returnLength = 0;
+            GetLogicalProcessorInformationEx(LOGICAL_PROCESSOR_RELATIONSHIP.RelationCache, IntPtr.Zero, ref returnLength);
+            if (returnLength == 0)
+                return domains;
+
+            IntPtr buffer = Marshal.AllocHGlobal((int)returnLength);
+            try
+            {
+                if (!GetLogicalProcessorInformationEx(LOGICAL_PROCESSOR_RELATIONSHIP.RelationCache, buffer, ref returnLength))
+                    return domains;
+
+                int offset = 0;
+                int headerSize = Marshal.SizeOf<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>();
+                int cacheHeaderSize = Marshal.SizeOf<CACHE_RELATIONSHIP_HEADER>();
+                int groupAffinitySize = Marshal.SizeOf<GROUP_AFFINITY>();
+
+                while (offset + headerSize <= returnLength)
+                {
+                    var info = Marshal.PtrToStructure<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer + offset);
+                    if (info.Size == 0) break;
+
+                    if (info.Relationship == LOGICAL_PROCESSOR_RELATIONSHIP.RelationCache &&
+                        offset + headerSize + cacheHeaderSize + groupAffinitySize <= returnLength)
+                    {
+                        IntPtr cachePtr = buffer + offset + headerSize;
+                        var cacheRel = Marshal.PtrToStructure<CACHE_RELATIONSHIP_HEADER>(cachePtr);
+
+                        // 只关心 L3 缓存（Level == 3）
+                        if (cacheRel.Level == 3)
+                        {
+                            int groupCount = Math.Max(1, (int)cacheRel.GroupCount);
+                            IntPtr groupBasePtr = cachePtr + cacheHeaderSize;
+                            var coreIndices = new List<int>();
+
+                            for (int g = 0; g < groupCount; g++)
+                            {
+                                IntPtr itemPtr = groupBasePtr + g * groupAffinitySize;
+                                if ((long)itemPtr - (long)buffer + groupAffinitySize > returnLength)
+                                    break;
+
+                                var ga = Marshal.PtrToStructure<GROUP_AFFINITY>(itemPtr);
+                                ulong mask = ga.Mask.ToUInt64();
+                                int groupOffset = ga.Group * 64;
+
+                                for (int bit = 0; bit < 64; bit++)
+                                {
+                                    if ((mask & (1UL << bit)) != 0)
+                                    {
+                                        coreIndices.Add(groupOffset + bit);
+                                    }
+                                }
+                            }
+
+                            if (coreIndices.Count > 0)
+                            {
+                                domains.Add(new L3CacheDomainInfo
+                                {
+                                    CacheSizeBytes = cacheRel.CacheSize,
+                                    LogicalCoreIndices = coreIndices
+                                });
+                            }
+                        }
+                    }
+
+                    offset += (int)info.Size;
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+        catch
+        {
+            // 忽略拓扑查询异常，交由调用方回退
+        }
+
+        return domains
+            .OrderBy(d => d.LogicalCoreIndices.Min())
+            .ToList();
+    }
+
+    /// <summary>
+    /// 建立逻辑核心索引到 L3 缓存大小（MB）的映射
+    /// </summary>
+    private static Dictionary<int, int> BuildCoreL3SizeMap(List<L3CacheDomainInfo> l3Domains)
+    {
+        var map = new Dictionary<int, int>();
+        foreach (var domain in l3Domains)
+        {
+            int sizeMb = (int)Math.Round(domain.CacheSizeBytes / (1024.0 * 1024.0));
+            foreach (var coreIdx in domain.LogicalCoreIndices)
+            {
+                map[coreIdx] = sizeMb;
+            }
+        }
+        return map;
+    }
+
+    /// <summary>
     /// 使用 API 拓扑信息生成 Intel 混合架构核心列表
     /// </summary>
-    private void GenerateIntelHybridCoreListFromTopology(CpuInfo cpuInfo, List<CoreTopologyInfo> topology)
+    private void GenerateIntelHybridCoreListFromTopology(
+        CpuInfo cpuInfo,
+        List<CoreTopologyInfo> topology,
+        List<L3CacheDomainInfo> l3Domains)
     {
-        // 统计 P 核和 E 核数量
-        var pCorePhysicalIds = topology.Where(t => t.EfficiencyClass > 0 && !t.IsHyperThread)
+        // 兼容 2 档（P/E）及 3 档（P/E/LP-E）能效等级：最高 EfficiencyClass 为性能核
+        var distinctClasses = topology.Select(t => t.EfficiencyClass).Distinct().ToList();
+        byte maxEfficiencyClass = distinctClasses.Max();
+        bool hasMultipleClasses = distinctClasses.Count > 1;
+        var l3Map = BuildCoreL3SizeMap(l3Domains);
+
+        var pCorePhysicalIds = topology
+            .Where(t => (!hasMultipleClasses || t.EfficiencyClass == maxEfficiencyClass) && !t.IsHyperThread)
             .Select(t => t.PhysicalCoreId).Distinct().ToList();
-        var eCorePhysicalIds = topology.Where(t => t.EfficiencyClass == 0 && !t.IsHyperThread)
+        var eCorePhysicalIds = topology
+            .Where(t => hasMultipleClasses && t.EfficiencyClass < maxEfficiencyClass && !t.IsHyperThread)
             .Select(t => t.PhysicalCoreId).Distinct().ToList();
 
         cpuInfo.PCoreCount = pCorePhysicalIds.Count;
@@ -236,14 +408,150 @@ public class CpuService
         // 按逻辑索引排序生成核心列表
         foreach (var coreInfo in topology.OrderBy(t => t.LogicalIndex))
         {
-            bool isPCore = coreInfo.EfficiencyClass > 0;
+            bool isPCore = !hasMultipleClasses || coreInfo.EfficiencyClass == maxEfficiencyClass;
             cpuInfo.Cores.Add(new CpuCore
             {
                 Index = coreInfo.LogicalIndex,
+                ProcessorGroup = coreInfo.ProcessorGroup,
                 CoreType = isPCore ? CoreType.PCore : CoreType.ECore,
                 IsHyperThread = coreInfo.IsHyperThread,
                 PhysicalCoreId = coreInfo.PhysicalCoreId,
+                L3CacheMB = l3Map.GetValueOrDefault(coreInfo.LogicalIndex),
                 IsSelected = isPCore // 默认选中 P 核
+            });
+        }
+    }
+
+    /// <summary>
+    /// 使用 API 拓扑和 L3 缓存域生成 AMD 核心列表（精确识别 CCD/CCX 与 3D V-Cache）
+    /// </summary>
+    private void GenerateAmdCoreListFromTopology(
+        CpuInfo cpuInfo,
+        List<CoreTopologyInfo> topology,
+        List<L3CacheDomainInfo> l3Domains)
+    {
+        var coreToDomainIndex = new Dictionary<int, int>();
+        var domainSizes = new List<uint>();
+
+        for (int i = 0; i < l3Domains.Count; i++)
+        {
+            domainSizes.Add(l3Domains[i].CacheSizeBytes);
+            foreach (var logicalIdx in l3Domains[i].LogicalCoreIndices)
+            {
+                coreToDomainIndex[logicalIdx] = i;
+            }
+        }
+
+        // 无 L3 域数据时回退至型号估算
+        if (l3Domains.Count == 0)
+        {
+            GenerateAmdCoreList(cpuInfo);
+            return;
+        }
+
+        // 判断是否为 Zen 1/2 时代每 CCX 最多 4 物理核的双 CCX/CCD 布局
+        int maxPhysicalPerDomain = l3Domains.Max(d =>
+            topology.Where(t => d.LogicalCoreIndices.Contains(t.LogicalIndex))
+                    .Select(t => t.PhysicalCoreId)
+                    .Distinct()
+                    .Count());
+        bool isDualCcxPerCcd = l3Domains.Count >= 2 &&
+                               maxPhysicalPerDomain <= 4 &&
+                               domainSizes.All(s => s <= 16u * 1024u * 1024u);
+
+        int ccdCount = isDualCcxPerCcd ? (l3Domains.Count + 1) / 2 : l3Domains.Count;
+        cpuInfo.CcdCount = ccdCount;
+
+        // 精准识别 3D V-Cache 域：
+        // 1. 若同一 CPU 内存在不同 L3 容量（如 96MB vs 32MB），较大 L3 的域必为 3D V-Cache
+        // 2. 若全核 L3 相同且名称含 X3D（或单块 L3 >= 64MB），则全部大 L3 域为 3D V-Cache
+        uint maxL3Bytes = domainSizes.Max();
+        uint minL3Bytes = domainSizes.Min();
+        bool asymmetricL3 = maxL3Bytes > minL3Bytes;
+        var vCacheDomainSet = new HashSet<int>();
+
+        if (asymmetricL3)
+        {
+            cpuInfo.IsX3D = true;
+            cpuInfo.IsHybridArchitecture = true;
+            for (int i = 0; i < l3Domains.Count; i++)
+            {
+                if (l3Domains[i].CacheSizeBytes == maxL3Bytes)
+                {
+                    vCacheDomainSet.Add(i);
+                }
+            }
+        }
+        else if (cpuInfo.IsX3D || maxL3Bytes >= 64u * 1024u * 1024u)
+        {
+            if (maxL3Bytes >= 64u * 1024u * 1024u && cpuInfo.Name.Contains("X3D", StringComparison.OrdinalIgnoreCase))
+            {
+                cpuInfo.IsX3D = true;
+                cpuInfo.IsHybridArchitecture = true;
+            }
+            if (cpuInfo.IsX3D)
+            {
+                for (int i = 0; i < l3Domains.Count; i++)
+                {
+                    vCacheDomainSet.Add(i);
+                }
+            }
+        }
+
+        var vCachePhysicalIds = new HashSet<int>();
+        var l3Map = BuildCoreL3SizeMap(l3Domains);
+
+        foreach (var coreInfo in topology.OrderBy(t => t.LogicalIndex))
+        {
+            int domainIdx = coreToDomainIndex.GetValueOrDefault(coreInfo.LogicalIndex, 0);
+            int ccdId = isDualCcxPerCcd ? domainIdx / 2 : domainIdx;
+            int ccxId = isDualCcxPerCcd ? domainIdx % 2 : 0;
+            bool isVCache = vCacheDomainSet.Contains(domainIdx);
+
+            if (isVCache && !coreInfo.IsHyperThread)
+            {
+                vCachePhysicalIds.Add(coreInfo.PhysicalCoreId);
+            }
+
+            cpuInfo.Cores.Add(new CpuCore
+            {
+                Index = coreInfo.LogicalIndex,
+                ProcessorGroup = coreInfo.ProcessorGroup,
+                CoreType = isVCache ? CoreType.VCache : CoreType.Standard,
+                IsHyperThread = coreInfo.IsHyperThread,
+                PhysicalCoreId = coreInfo.PhysicalCoreId,
+                CcdId = ccdId,
+                CcxId = ccxId,
+                L3CacheMB = l3Map.GetValueOrDefault(coreInfo.LogicalIndex),
+                IsSelected = cpuInfo.IsX3D ? isVCache : true
+            });
+        }
+
+        cpuInfo.VCacheCoreCount = vCachePhysicalIds.Count;
+    }
+
+    /// <summary>
+    /// 使用 API 拓扑生成传统架构核心列表
+    /// </summary>
+    private void GenerateTraditionalCoreListFromTopology(
+        CpuInfo cpuInfo,
+        List<CoreTopologyInfo> topology,
+        List<L3CacheDomainInfo> l3Domains,
+        CoreType coreType)
+    {
+        var l3Map = BuildCoreL3SizeMap(l3Domains);
+
+        foreach (var coreInfo in topology.OrderBy(t => t.LogicalIndex))
+        {
+            cpuInfo.Cores.Add(new CpuCore
+            {
+                Index = coreInfo.LogicalIndex,
+                ProcessorGroup = coreInfo.ProcessorGroup,
+                CoreType = coreType,
+                IsHyperThread = coreInfo.IsHyperThread,
+                PhysicalCoreId = coreInfo.PhysicalCoreId,
+                L3CacheMB = l3Map.GetValueOrDefault(coreInfo.LogicalIndex),
+                IsSelected = true
             });
         }
     }
@@ -372,7 +680,7 @@ public class CpuService
     }
 
     /// <summary>
-    /// 生成 Intel 混合架构核心列表
+    /// 生成 Intel 混合架构核心列表（无 API 拓扑时的后备方案，兼容无超线程处理器）
     /// </summary>
     private void GenerateIntelHybridCoreList(CpuInfo cpuInfo)
     {
@@ -383,8 +691,9 @@ public class CpuService
 
         int logicalIndex = 0;
         int physicalCoreId = 0;
+        bool pCoresHaveHt = cpuInfo.HasSmt && (pCores * 2 + eCores == cpuInfo.LogicalProcessorCount);
 
-        // P核（带超线程）
+        // P核（仅在处理器实际开启超线程时生成第二个逻辑线程）
         for (int i = 0; i < pCores; i++)
         {
             cpuInfo.Cores.Add(new CpuCore
@@ -396,14 +705,17 @@ public class CpuService
                 IsSelected = true
             });
 
-            cpuInfo.Cores.Add(new CpuCore
+            if (pCoresHaveHt)
             {
-                Index = logicalIndex++,
-                CoreType = CoreType.PCore,
-                IsHyperThread = true,
-                PhysicalCoreId = physicalCoreId,
-                IsSelected = true
-            });
+                cpuInfo.Cores.Add(new CpuCore
+                {
+                    Index = logicalIndex++,
+                    CoreType = CoreType.PCore,
+                    IsHyperThread = true,
+                    PhysicalCoreId = physicalCoreId,
+                    IsSelected = true
+                });
+            }
 
             physicalCoreId++;
         }
@@ -598,7 +910,7 @@ public class CpuService
             { "9700X", (1, 0) }, { "9600X", (1, 0) },
             
             // Ryzen 9000X3D 系列 (Zen 5 + 3D V-Cache)
-            { "9950X3D", (2, 8) }, { "9900X3D", (2, 8) },
+            { "9950X3D", (2, 8) }, { "9900X3D", (2, 6) },
             { "9800X3D", (1, 8) },
             
             // Ryzen 7000 系列 (Zen 4)
@@ -657,18 +969,16 @@ public class CpuService
     {
         if (cpuInfo.Vendor == CpuVendor.Intel && cpuInfo.IsHybridArchitecture)
         {
-            int pThreads = cpuInfo.PCoreCount * 2;
-            int eThreads = cpuInfo.ECoreCount;
-            return $"{cpuInfo.PCoreCount}P + {cpuInfo.ECoreCount}E = {pThreads + eThreads}T";
+            return $"{cpuInfo.PCoreCount}P + {cpuInfo.ECoreCount}E = {cpuInfo.LogicalProcessorCount}T";
         }
         else if (cpuInfo.Vendor == CpuVendor.AMD)
         {
             if (cpuInfo.IsX3D)
             {
-                int vcacheThreads = cpuInfo.VCacheCoreCount * (cpuInfo.HasSmt ? 2 : 1);
-                int normalCores = cpuInfo.PhysicalCoreCount - cpuInfo.VCacheCoreCount;
-                int normalThreads = normalCores * (cpuInfo.HasSmt ? 2 : 1);
-                return $"{cpuInfo.VCacheCoreCount}C(3D) + {normalCores}C = {vcacheThreads + normalThreads}T";
+                int normalCores = Math.Max(0, cpuInfo.PhysicalCoreCount - cpuInfo.VCacheCoreCount);
+                return normalCores > 0
+                    ? $"{cpuInfo.VCacheCoreCount}C(3D) + {normalCores}C = {cpuInfo.LogicalProcessorCount}T"
+                    : $"{cpuInfo.VCacheCoreCount}C(3D) = {cpuInfo.LogicalProcessorCount}T";
             }
             else if (cpuInfo.CcdCount > 1)
             {

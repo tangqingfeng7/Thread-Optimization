@@ -74,16 +74,34 @@ public partial class CpuCore : ObservableObject
     private int _physicalCoreId;
 
     /// <summary>
-    /// CCD ID (AMD) 或 模块ID
+    /// CCD ID (AMD) 或 模块ID（-1 表示无 CCD 划分）
     /// </summary>
     [ObservableProperty]
-    private int _ccdId;
+    private int _ccdId = -1;
 
     /// <summary>
-    /// CCX ID (AMD Zen架构)
+    /// CCX ID (AMD Zen架构，-1 表示无 CCX 划分)
     /// </summary>
     [ObservableProperty]
-    private int _ccxId;
+    private int _ccxId = -1;
+
+    /// <summary>
+    /// 所属处理器组编号（大于 64 逻辑核心时 > 0）
+    /// </summary>
+    [ObservableProperty]
+    private int _processorGroup;
+
+    /// <summary>
+    /// Windows CPU Set ID（用于跨处理器组与软亲和性调度，0 表示未分配）
+    /// </summary>
+    [ObservableProperty]
+    private uint _cpuSetId;
+
+    /// <summary>
+    /// 所属 L3 缓存域容量（MB，0 表示未知）
+    /// </summary>
+    [ObservableProperty]
+    private int _l3CacheMB;
 
     /// <summary>
     /// 是否被选中（在调度池中）
@@ -95,6 +113,8 @@ public partial class CpuCore : ObservableObject
     /// 当前使用率 (0-100)
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UsageText))]
+    [NotifyPropertyChangedFor(nameof(ActivityOpacity))]
     private float _usage;
 
     /// <summary>
@@ -118,6 +138,11 @@ public partial class CpuCore : ObservableObject
     /// 使用率显示文本
     /// </summary>
     public string UsageText => $"{Usage:F0}%";
+
+    /// <summary>
+    /// 侧边栏微型核心热力矩阵的实时亮度（0.34 - 1.0）
+    /// </summary>
+    public double ActivityOpacity => Math.Clamp(0.34 + (Usage / 100.0) * 0.66, 0.34, 1.0);
 
     /// <summary>
     /// 频率显示文本 (GHz)
@@ -153,9 +178,9 @@ public partial class CpuCore : ObservableObject
     }
 
     /// <summary>
-    /// 获取该核心的亲和性掩码
+    /// 获取该核心在组 0 内的亲和性掩码（超出 64 逻辑核返回 0，避免移位回绕覆盖低位核心）
     /// </summary>
-    public long AffinityMask => 1L << Index;
+    public long AffinityMask => Index is >= 0 and < 64 ? 1L << Index : 0L;
 
     /// <summary>
     /// 物理核心显示名称（用于分组）
@@ -165,7 +190,12 @@ public partial class CpuCore : ObservableObject
     /// <summary>
     /// CCD/CCX 分组显示名称
     /// </summary>
-    public string CcdCcxDisplayName => CcdId >= 0 ? $"CCD{CcdId}" + (CcxId >= 0 ? $" CCX{CcxId}" : "") : "";
+    public string CcdCcxDisplayName => CcdId >= 0 ? $"CCD{CcdId}" + (CcxId >= 0 ? $" CCX{CcxId}" : "") : "-";
+
+    /// <summary>
+    /// L3 缓存显示文本
+    /// </summary>
+    public string L3CacheText => L3CacheMB > 0 ? $"{L3CacheMB} MB" : "-";
 
     /// <summary>
     /// 线程类型标识（主线程/超线程）
@@ -191,6 +221,10 @@ public partial class CpuCore : ObservableObject
                 lines.Add($"CCD: {CcdId}");
             if (CcxId >= 0)
                 lines.Add($"CCX: {CcxId}");
+            if (L3CacheMB > 0)
+                lines.Add($"L3 缓存: {L3CacheText}");
+            if (ProcessorGroup > 0)
+                lines.Add($"处理器组: {ProcessorGroup}");
             if (FrequencyMHz > 0)
                 lines.Add($"频率: {FrequencyText}");
             if (Usage > 0)

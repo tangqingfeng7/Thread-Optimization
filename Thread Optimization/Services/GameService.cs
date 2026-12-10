@@ -12,10 +12,19 @@ namespace ThreadOptimization.Services;
 /// </summary>
 public class GameService : IDisposable
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true
+    };
+
+    private readonly object _gamesLock = new();
     private readonly List<GameInfo> _games = new();
+    private readonly HashSet<string> _runningGameIds = new();
+    private readonly HashSet<string> _runningProcessNamesBuffer = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _configPath;
     private readonly ProcessService _processService;
     private System.Timers.Timer? _gameMonitorTimer;
+    private int _isCheckingGames;
     private bool _disposed;
     
     // 懒加载游戏进程数据库
@@ -37,7 +46,6 @@ public class GameService : IDisposable
     /// </summary>
     private static Dictionary<string, string[]> BuildKnownGameProcesses() => new(StringComparer.OrdinalIgnoreCase)
     {
-        // 热门游戏（精简列表，保留最常用的）
         { "Counter-Strike 2", new[] { "cs2" } },
         { "Dota 2", new[] { "dota2" } },
         { "PUBG", new[] { "TslGame", "PUBG" } },
@@ -85,6 +93,48 @@ public class GameService : IDisposable
     };
 
     /// <summary>
+    /// 常见非游戏 Steam 工具、运行库与兼容层 AppID 黑名单（降噪）
+    /// </summary>
+    private static readonly HashSet<string> ExcludedSteamAppIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "228980",  // Steamworks Common Redistributables
+        "1007",    // Steamworks SDK Redist
+        "250820",  // SteamVR
+        "431960",  // Wallpaper Engine
+        "993090",  // Lossless Scaling
+        "388080",  // Borderless Gaming
+        "629520",  // Soundpad
+        "223850",  // 3DMark
+        "496100",  // 3DMark Demo
+        "1182900", // PCMark 10
+        "365670",  // Blender
+        "431730",  // Aseprite
+        "1905180", // OBS Studio
+        "1325860", // VTube Studio
+        "274920",  // FaceRig
+        // Steam Linux Runtime / Proton 运行环境
+        "1070560", "1391110", "1628350", "1826330",
+        "858210", "961940", "1054830", "1113280", "1245040",
+        "1420170", "1493710", "1580130", "1887720", "2180100",
+        "2348590", "2805730"
+    };
+
+    /// <summary>
+    /// 常见非游戏条目名称关键词（跨平台降噪）
+    /// </summary>
+    private static readonly string[] ExcludedNonGameNameKeywords =
+    {
+        "Redistributable", "Steamworks", "Dedicated Server", "Server Tool",
+        "Steam Linux Runtime", "Proton ", "DirectX", "Visual C++",
+        "Creation Kit", "Modding Tool", "Mod Kit", "Authoring Tool",
+        "Soundtrack", "Artbook", "Wallpaper Engine", "Lossless Scaling",
+        "Borderless Gaming", "Soundpad", "OBS Studio", "VTube Studio",
+        "3DMark", "PCMark", "SteamVR", "Benchmark Tool", "Unreal Engine"
+    };
+
+    private static readonly Regex SdkWordRegex = new(@"\bSDK\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
     /// 应该优先选择的可执行文件关键词
     /// </summary>
     private static readonly string[] PreferredExeKeywords =
@@ -102,65 +152,250 @@ public class GameService : IDisposable
     }
 
     /// <summary>
-    /// 获取所有已配置的游戏
+    /// 获取所有已配置的游戏快照
     /// </summary>
-    public IReadOnlyList<GameInfo> Games => _games.AsReadOnly();
+    public IReadOnlyList<GameInfo> Games
+    {
+        get
+        {
+            lock (_gamesLock)
+            {
+                return _games.ToList();
+            }
+        }
+    }
 
     /// <summary>
-    /// 扫描所有平台的游戏
+    /// 判断扫描到的条目是否属于非游戏噪点（运行库、壁纸/录屏/跑分等工具或无可执行文件的空条目）
+    /// </summary>
+    public static bool IsNonGameEntry(GameInfo game)
+    {
+        if (game.Platform == GamePlatform.Custom) return false;
+
+        if (game.Platform == GamePlatform.Steam &&
+            !string.IsNullOrWhiteSpace(game.PlatformGameId) &&
+            ExcludedSteamAppIds.Contains(game.PlatformGameId.Trim()))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(game.Name))
+        {
+            foreach (var kw in ExcludedNonGameNameKeywords)
+            {
+                if (game.Name.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            if (SdkWordRegex.IsMatch(game.Name))
+            {
+                return true;
+            }
+        }
+
+        // 无有效可执行文件且无进程名的空壳目录无法进行线程优化，直接过滤
+        bool hasExe = !string.IsNullOrWhiteSpace(game.ExecutablePath) && File.Exists(game.ExecutablePath);
+        if (!hasExe && string.IsNullOrWhiteSpace(game.ProcessName))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string NormalizePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+        try
+        {
+            return Path.GetFullPath(path.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch
+        {
+            return path.Trim().Replace('/', '\\').TrimEnd('\\');
+        }
+    }
+
+    /// <summary>
+    /// 扫描所有平台的游戏（自动路径归一化、跨平台去重、非游戏降噪与真实图标提取）
     /// </summary>
     public async Task<List<GameInfo>> ScanAllGamesAsync()
     {
-        var allGames = new List<GameInfo>();
+        var rawGames = new List<GameInfo>();
 
         await Task.Run(() =>
         {
-            // 扫描 Steam 游戏
-            var steamGames = ScanSteamGames();
-            allGames.AddRange(steamGames);
-
-            // 扫描 Epic Games
-            var epicGames = ScanEpicGames();
-            allGames.AddRange(epicGames);
-
-            // 扫描 Xbox/Microsoft Store 游戏
-            var xboxGames = ScanXboxGames();
-            allGames.AddRange(xboxGames);
-
-            // 扫描 GOG Galaxy 游戏
-            var gogGames = ScanGOGGames();
-            allGames.AddRange(gogGames);
-
-            // 扫描 Ubisoft Connect 游戏
-            var ubisoftGames = ScanUbisoftGames();
-            allGames.AddRange(ubisoftGames);
-
-            // 扫描 EA App 游戏
-            var eaGames = ScanEAGames();
-            allGames.AddRange(eaGames);
-
-            // 扫描 Battle.net 游戏
-            var battlenetGames = ScanBattlenetGames();
-            allGames.AddRange(battlenetGames);
-
-            // 扫描 Riot Games 游戏
-            var riotGames = ScanRiotGames();
-            allGames.AddRange(riotGames);
-
-            // 扫描 WeGame 游戏
-            var wegameGames = ScanWeGameGames();
-            allGames.AddRange(wegameGames);
-
-            // 扫描网易游戏（永劫无间等）
-            var neteaseGames = ScanNeteaseGames();
-            allGames.AddRange(neteaseGames);
-
-            // 扫描腾讯游戏（三角洲行动等）
-            var tencentGames = ScanTencentGames();
-            allGames.AddRange(tencentGames);
+            rawGames.AddRange(ScanSteamGames());
+            rawGames.AddRange(ScanEpicGames());
+            rawGames.AddRange(ScanXboxGames());
+            rawGames.AddRange(ScanGOGGames());
+            rawGames.AddRange(ScanUbisoftGames());
+            rawGames.AddRange(ScanEAGames());
+            rawGames.AddRange(ScanBattlenetGames());
+            rawGames.AddRange(ScanRiotGames());
+            rawGames.AddRange(ScanWeGameGames());
+            rawGames.AddRange(ScanNeteaseGames());
+            rawGames.AddRange(ScanTencentGames());
         });
 
-        return allGames;
+        var filtered = new List<GameInfo>(rawGames.Count);
+        var seenPlatformIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenExePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenInstallPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var game in rawGames)
+        {
+            game.InstallPath = NormalizePath(game.InstallPath);
+            if (!string.IsNullOrWhiteSpace(game.ExecutablePath))
+            {
+                game.ExecutablePath = NormalizePath(game.ExecutablePath);
+            }
+
+            if (IsNonGameEntry(game))
+            {
+                continue;
+            }
+
+            // 跨平台/多库路径去重
+            if (!string.IsNullOrWhiteSpace(game.PlatformGameId))
+            {
+                var pidKey = $"{game.Platform}:{game.PlatformGameId}";
+                if (!seenPlatformIds.Add(pidKey)) continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(game.ExecutablePath) && !seenExePaths.Add(game.ExecutablePath))
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(game.ExecutablePath) &&
+                !string.IsNullOrWhiteSpace(game.InstallPath) &&
+                !seenInstallPaths.Add(game.InstallPath))
+            {
+                continue;
+            }
+
+            filtered.Add(game);
+        }
+
+        // 后台批量补全游戏真实图标（统一 36x36 冻结，低内存占用）
+        await Task.Run(() =>
+        {
+            var steamPath = GetSteamInstallPath();
+            foreach (var game in filtered)
+            {
+                ResolveAndApplyGameIcon(game, steamPath);
+            }
+        });
+
+        return filtered;
+    }
+
+    /// <summary>
+    /// 为指定游戏解析并设置真实图标（优先内嵌 exe 图标 -> 安装目录主程序/.ico -> Steam 缓存图标）
+    /// </summary>
+    public System.Windows.Media.ImageSource? ResolveGameIcon(GameInfo game, string? cachedSteamPath = null)
+    {
+        // 1. 优先使用显式 IconPath
+        if (!string.IsNullOrWhiteSpace(game.IconPath) && File.Exists(game.IconPath))
+        {
+            var icon = ProcessService.TryGetFileIcon(game.IconPath);
+            if (icon != null) return icon;
+        }
+
+        // 2. 优先提取主可执行文件内嵌图标（避免对无图标 shipping 二进制拿到系统空白白页图标）
+        if (!string.IsNullOrWhiteSpace(game.ExecutablePath) && File.Exists(game.ExecutablePath))
+        {
+            var icon = ProcessService.TryGetFileIcon(game.ExecutablePath, requireEmbeddedForExe: true);
+            if (icon != null) return icon;
+        }
+
+        // 3. 检查安装根目录是否有 .ico 或带内嵌图标的启动器 exe（适配 UE 引擎子目录结构）
+        if (!string.IsNullOrWhiteSpace(game.InstallPath) && Directory.Exists(game.InstallPath))
+        {
+            try
+            {
+                foreach (var icoFile in Directory.EnumerateFiles(game.InstallPath, "*.ico", SearchOption.TopDirectoryOnly))
+                {
+                    var icon = ProcessService.TryGetFileIcon(icoFile);
+                    if (icon != null)
+                    {
+                        game.IconPath = icoFile;
+                        return icon;
+                    }
+                }
+
+                foreach (var rootExe in Directory.EnumerateFiles(game.InstallPath, "*.exe", SearchOption.TopDirectoryOnly))
+                {
+                    var fileName = Path.GetFileNameWithoutExtension(rootExe);
+                    if (ExcludedExeKeywords.Any(k => fileName.Contains(k, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
+                    var icon = ProcessService.TryGetFileIcon(rootExe, requireEmbeddedForExe: true);
+                    if (icon != null) return icon;
+                }
+            }
+            catch
+            {
+                // 忽略无权限目录
+            }
+        }
+
+        // 4. Steam 游戏兜底查本地 librarycache 图标缓存
+        if (game.Platform == GamePlatform.Steam && !string.IsNullOrWhiteSpace(game.PlatformGameId))
+        {
+            var steamPath = cachedSteamPath ?? GetSteamInstallPath();
+            if (!string.IsNullOrWhiteSpace(steamPath))
+            {
+                var cacheDir = Path.Combine(NormalizePath(steamPath), "appcache", "librarycache");
+                var directIcon = Path.Combine(cacheDir, $"{game.PlatformGameId}_icon.jpg");
+                if (File.Exists(directIcon))
+                {
+                    var icon = ProcessService.TryGetFileIcon(directIcon);
+                    if (icon != null)
+                    {
+                        game.IconPath = directIcon;
+                        return icon;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private void ResolveAndApplyGameIcon(GameInfo game, string? cachedSteamPath)
+    {
+        var icon = ResolveGameIcon(game, cachedSteamPath);
+        if (icon != null)
+        {
+            game.GameIcon = icon;
+        }
+    }
+
+    /// <summary>
+    /// 后台异步为游戏集合补全缺失的真实图标
+    /// </summary>
+    public Task PopulateMissingIconsAsync(IEnumerable<GameInfo> games)
+    {
+        var pending = games.Where(g => g.GameIcon == null).ToList();
+        if (pending.Count == 0) return Task.CompletedTask;
+
+        return Task.Run(() =>
+        {
+            var steamPath = GetSteamInstallPath();
+            foreach (var game in pending)
+            {
+                var icon = ResolveGameIcon(game, steamPath);
+                if (icon != null)
+                {
+                    // ImageSource 已 Freeze，可安全跨线程回填
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => game.GameIcon = icon);
+                }
+            }
+        });
     }
 
     /// <summary>
@@ -615,6 +850,10 @@ public class GameService : IDisposable
             var steamPath = GetSteamInstallPath();
             if (string.IsNullOrEmpty(steamPath)) return games;
 
+            // 预加载 Steam 配置文件，避免每个游戏重复读盘
+            var localConfigContents = LoadSteamLocalConfigs(steamPath);
+            var shortcutsText = LoadSteamShortcutsText(steamPath);
+
             // 读取 libraryfolders.vdf 获取所有游戏库路径
             var libraryFolders = GetSteamLibraryFolders(steamPath);
 
@@ -630,7 +869,7 @@ public class GameService : IDisposable
                 {
                     try
                     {
-                        var game = ParseSteamManifest(manifestFile, steamAppsPath);
+                        var game = ParseSteamManifest(manifestFile, steamAppsPath, localConfigContents, shortcutsText);
                         if (game != null)
                         {
                             games.Add(game);
@@ -668,30 +907,39 @@ public class GameService : IDisposable
     }
 
     /// <summary>
-    /// 获取所有 Steam 游戏库文件夹
+    /// 获取所有 Steam 游戏库文件夹（归一化大小写与斜杠，避免 d:/steam 与 D:\Steam 重复扫描）
     /// </summary>
     private List<string> GetSteamLibraryFolders(string steamPath)
     {
-        var folders = new List<string> { steamPath };
+        var folders = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TryAddFolder(string rawPath)
+        {
+            var normalized = NormalizePath(rawPath);
+            if (!string.IsNullOrEmpty(normalized) && Directory.Exists(normalized) && seen.Add(normalized))
+            {
+                folders.Add(normalized);
+            }
+        }
+
+        TryAddFolder(steamPath);
 
         try
         {
-            var libraryFile = Path.Combine(steamPath, "steamapps", "libraryfolders.vdf");
+            var libraryFile = Path.Combine(NormalizePath(steamPath), "steamapps", "libraryfolders.vdf");
             if (!File.Exists(libraryFile)) return folders;
 
             var content = File.ReadAllText(libraryFile);
-            
-            // 简单解析 VDF 格式获取路径
+
+            // 解析 VDF 格式获取库路径
             var pathPattern = new Regex(@"""path""\s+""([^""]+)""", RegexOptions.IgnoreCase);
             var matches = pathPattern.Matches(content);
 
             foreach (Match match in matches)
             {
                 var path = match.Groups[1].Value.Replace(@"\\", @"\");
-                if (Directory.Exists(path) && !folders.Contains(path))
-                {
-                    folders.Add(path);
-                }
+                TryAddFolder(path);
             }
         }
         catch
@@ -703,9 +951,56 @@ public class GameService : IDisposable
     }
 
     /// <summary>
+    /// 预加载所有 Steam 用户的 localconfig.vdf 内容
+    /// </summary>
+    private List<string> LoadSteamLocalConfigs(string steamPath)
+    {
+        var contents = new List<string>();
+        try
+        {
+            var userdataPath = Path.Combine(steamPath, "userdata");
+            if (!Directory.Exists(userdataPath)) return contents;
+
+            foreach (var userDir in Directory.GetDirectories(userdataPath))
+            {
+                var localConfigPath = Path.Combine(userDir, "config", "localconfig.vdf");
+                if (File.Exists(localConfigPath))
+                {
+                    try
+                    {
+                        contents.Add(File.ReadAllText(localConfigPath));
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+
+        return contents;
+    }
+
+    /// <summary>
+    /// 预加载 Steam shortcuts.vdf 文本内容
+    /// </summary>
+    private string? LoadSteamShortcutsText(string steamPath)
+    {
+        try
+        {
+            var shortcutsVdf = Path.Combine(steamPath, "config", "shortcuts.vdf");
+            if (File.Exists(shortcutsVdf))
+            {
+                return System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(shortcutsVdf));
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    /// <summary>
     /// 解析 Steam 游戏清单文件
     /// </summary>
-    private GameInfo? ParseSteamManifest(string manifestPath, string steamAppsPath)
+    private GameInfo? ParseSteamManifest(string manifestPath, string steamAppsPath, List<string> localConfigContents, string? shortcutsText)
     {
         var content = File.ReadAllText(manifestPath);
 
@@ -713,6 +1008,9 @@ public class GameService : IDisposable
         var appIdMatch = Regex.Match(content, @"""appid""\s+""(\d+)""");
         if (!appIdMatch.Success) return null;
         var appId = appIdMatch.Groups[1].Value;
+
+        // 提前过滤已知的非游戏 Steam 工具/运行库 AppId
+        if (ExcludedSteamAppIds.Contains(appId)) return null;
 
         // 提取游戏名称
         var nameMatch = Regex.Match(content, @"""name""\s+""([^""]+)""");
@@ -724,11 +1022,11 @@ public class GameService : IDisposable
         if (!installDirMatch.Success) return null;
         var installDir = installDirMatch.Groups[1].Value;
 
-        var installPath = Path.Combine(steamAppsPath, "common", installDir);
+        var installPath = NormalizePath(Path.Combine(steamAppsPath, "common", installDir));
         if (!Directory.Exists(installPath)) return null;
 
         // 1. 首先尝试从 Steam 本地配置获取可执行文件信息
-        var exePath = GetSteamGameExecutable(steamAppsPath, appId, installPath, name);
+        var exePath = GetSteamGameExecutable(appId, installPath, name, localConfigContents, shortcutsText);
         
         // 2. 如果没找到，使用智能查找
         if (string.IsNullOrEmpty(exePath))
@@ -754,37 +1052,24 @@ public class GameService : IDisposable
     /// <summary>
     /// 从 Steam 本地配置获取游戏可执行文件
     /// </summary>
-    private string? GetSteamGameExecutable(string steamAppsPath, string appId, string installPath, string gameName)
+    private string? GetSteamGameExecutable(string appId, string installPath, string gameName, List<string> localConfigContents, string? shortcutsText)
     {
         try
         {
-            // 尝试读取 Steam 的本地配置文件
-            var steamPath = Path.GetDirectoryName(steamAppsPath);
-            if (string.IsNullOrEmpty(steamPath)) return null;
-
-            // 方法1: 检查 appinfo.vdf 解析后的缓存 (Steam 会在 userdata 中保存启动配置)
-            var userdataPath = Path.Combine(steamPath, "userdata");
-            if (Directory.Exists(userdataPath))
+            // 方法1: 检查预加载的 localconfig.vdf 启动配置
+            foreach (var configContent in localConfigContents)
             {
-                foreach (var userDir in Directory.GetDirectories(userdataPath))
+                var exePath = ParseSteamLocalConfigContent(configContent, appId);
+                if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
                 {
-                    var localConfigPath = Path.Combine(userDir, "config", "localconfig.vdf");
-                    if (File.Exists(localConfigPath))
-                    {
-                        var exePath = ParseSteamLocalConfig(localConfigPath, appId, installPath);
-                        if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
-                        {
-                            return exePath;
-                        }
-                    }
+                    return exePath;
                 }
             }
 
-            // 方法2: 检查 Steam 的快捷方式配置
-            var shortcutsVdf = Path.Combine(steamPath, "config", "shortcuts.vdf");
-            if (File.Exists(shortcutsVdf))
+            // 方法2: 检查预加载的 Steam 快捷方式配置
+            if (!string.IsNullOrEmpty(shortcutsText))
             {
-                var exePath = ParseSteamShortcuts(shortcutsVdf, gameName);
+                var exePath = ParseSteamShortcutsText(shortcutsText, gameName);
                 if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
                 {
                     return exePath;
@@ -813,14 +1098,12 @@ public class GameService : IDisposable
     }
 
     /// <summary>
-    /// 解析 Steam localconfig.vdf 获取游戏启动配置
+    /// 解析 Steam localconfig.vdf 内容获取游戏启动配置
     /// </summary>
-    private string? ParseSteamLocalConfig(string configPath, string appId, string installPath)
+    private string? ParseSteamLocalConfigContent(string content, string appId)
     {
         try
         {
-            var content = File.ReadAllText(configPath);
-            
             // 查找对应 AppId 的配置块
             var appPattern = new Regex($@"""{appId}""[^{{]*\{{([^}}]*(?:\{{[^}}]*\}}[^}}]*)*)\}}", RegexOptions.Singleline);
             var appMatch = appPattern.Match(content);
@@ -857,17 +1140,14 @@ public class GameService : IDisposable
     }
 
     /// <summary>
-    /// 解析 Steam shortcuts.vdf
+    /// 解析 Steam shortcuts.vdf 文本
     /// </summary>
-    private string? ParseSteamShortcuts(string shortcutsPath, string gameName)
+    private string? ParseSteamShortcutsText(string text, string gameName)
     {
         try
         {
-            // shortcuts.vdf 是二进制格式，这里简单处理
-            var content = File.ReadAllBytes(shortcutsPath);
-            var text = System.Text.Encoding.UTF8.GetString(content);
-            
             var nameClean = Regex.Replace(gameName, @"[^a-zA-Z0-9]", "").ToLower();
+            if (string.IsNullOrEmpty(nameClean)) return null;
             
             // 查找游戏名称和对应的 exe 路径
             var exePattern = new Regex(@"exe[^\x00]*([A-Za-z]:\\[^\x00]+\.exe)", RegexOptions.IgnoreCase);
@@ -878,7 +1158,8 @@ public class GameService : IDisposable
                 var exePath = match.Groups[1].Value;
                 var exeNameClean = Regex.Replace(Path.GetFileNameWithoutExtension(exePath), @"[^a-zA-Z0-9]", "").ToLower();
                 
-                if (exeNameClean.Contains(nameClean) || nameClean.Contains(exeNameClean))
+                if (!string.IsNullOrEmpty(exeNameClean) &&
+                    (exeNameClean.Contains(nameClean) || nameClean.Contains(exeNameClean)))
                 {
                     if (File.Exists(exePath))
                     {
@@ -1488,18 +1769,7 @@ public class GameService : IDisposable
             var lolPath = GetLOLInstallPathFromRegistry();
             if (!string.IsNullOrEmpty(lolPath) && Directory.Exists(lolPath))
             {
-                var lolExe = FindFileRecursive(lolPath, "LeagueClient.exe");
-                if (!string.IsNullOrEmpty(lolExe))
-                {
-                    games.Add(new GameInfo
-                    {
-                        Name = "英雄联盟 (League of Legends)",
-                        Platform = GamePlatform.Riot,
-                        InstallPath = lolPath,
-                        ExecutablePath = lolExe,
-                        ProcessName = "LeagueClient"
-                    });
-                }
+                TryAddLOL(games, lolPath);
             }
 
             // 2. 搜索常见安装路径
@@ -1640,7 +1910,7 @@ public class GameService : IDisposable
     }
 
     /// <summary>
-    /// 尝试添加英雄联盟
+    /// 尝试添加英雄联盟（优先定位对局本体 League of Legends.exe，而非大厅客户端）
     /// </summary>
     private void TryAddLOL(List<GameInfo> games, string gameDir)
     {
@@ -1648,16 +1918,19 @@ public class GameService : IDisposable
         if (games.Any(g => g.InstallPath.Equals(gameDir, StringComparison.OrdinalIgnoreCase)))
             return;
 
-        var lolExe = FindFileRecursive(gameDir, "LeagueClient.exe");
-        if (!string.IsNullOrEmpty(lolExe))
+        var gameExe = FindFileRecursive(gameDir, "League of Legends.exe");
+        var clientExe = FindFileRecursive(gameDir, "LeagueClient.exe");
+        var exePath = !string.IsNullOrEmpty(gameExe) ? gameExe : clientExe;
+
+        if (!string.IsNullOrEmpty(exePath))
         {
             games.Add(new GameInfo
             {
                 Name = "英雄联盟 (League of Legends)",
                 Platform = GamePlatform.Riot,
                 InstallPath = gameDir,
-                ExecutablePath = lolExe,
-                ProcessName = "LeagueClient"
+                ExecutablePath = exePath,
+                ProcessName = "League of Legends"
             });
         }
     }
@@ -1802,14 +2075,20 @@ public class GameService : IDisposable
     }
 
     /// <summary>
-    /// 递归查找文件
+    /// 递归查找文件（跳过无权限目录并限制递归深度）
     /// </summary>
-    private string? FindFileRecursive(string directory, string fileName)
+    private string? FindFileRecursive(string directory, string fileName, int maxDepth = 5)
     {
         try
         {
-            var files = Directory.GetFiles(directory, fileName, SearchOption.AllDirectories);
-            return files.FirstOrDefault();
+            var options = new EnumerationOptions
+            {
+                IgnoreInaccessible = true,
+                RecurseSubdirectories = true,
+                MaxRecursionDepth = maxDepth,
+                MatchCasing = MatchCasing.CaseInsensitive
+            };
+            return Directory.EnumerateFiles(directory, fileName, options).FirstOrDefault();
         }
         catch
         {
@@ -2167,34 +2446,81 @@ public class GameService : IDisposable
         OnGameStopped = null;
         
         // 清理游戏列表
-        _games.Clear();
-        _games.TrimExcess();
+        lock (_gamesLock)
+        {
+            _games.Clear();
+            _games.TrimExcess();
+            _runningGameIds.Clear();
+            _runningProcessNamesBuffer.Clear();
+        }
         
         GC.SuppressFinalize(this);
     }
 
     /// <summary>
-    /// 检查正在运行的游戏
+    /// 检查正在运行的游戏（每轮仅枚举一次系统进程表，避免重入与并发读写冲突）
     /// </summary>
     private void CheckRunningGames()
     {
-        foreach (var game in _games)
+        if (Interlocked.CompareExchange(ref _isCheckingGames, 1, 0) != 0)
+            return;
+
+        try
         {
-            if (string.IsNullOrEmpty(game.ProcessName)) continue;
-
-            var processes = _processService.FindProcessesByName(game.ProcessName);
-            var wasRunning = game.IsRunning;
-            game.IsRunning = processes.Count > 0;
-
-            if (game.IsRunning && !wasRunning)
+            List<GameInfo> gamesSnapshot;
+            lock (_gamesLock)
             {
-                game.LastRunTime = DateTime.Now;
-                OnGameStarted?.Invoke(game);
+                if (_games.Count == 0) return;
+                gamesSnapshot = _games.Where(g => !string.IsNullOrEmpty(g.ProcessName)).ToList();
             }
-            else if (!game.IsRunning && wasRunning)
+
+            if (gamesSnapshot.Count == 0) return;
+
+            ProcessService.FillRunningProcessNamesLightweight(_runningProcessNamesBuffer);
+
+            foreach (var game in gamesSnapshot)
             {
-                OnGameStopped?.Invoke(game);
+                var targetName = game.ProcessName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                    ? game.ProcessName[..^4]
+                    : game.ProcessName;
+
+                bool isNowRunning = _runningProcessNamesBuffer.Contains(targetName);
+                bool stateChangedToRunning = false;
+                bool stateChangedToStopped = false;
+
+                lock (_gamesLock)
+                {
+                    bool wasRunning = _runningGameIds.Contains(game.Id);
+                    if (isNowRunning && !wasRunning)
+                    {
+                        _runningGameIds.Add(game.Id);
+                        stateChangedToRunning = true;
+                    }
+                    else if (!isNowRunning && wasRunning)
+                    {
+                        _runningGameIds.Remove(game.Id);
+                        stateChangedToStopped = true;
+                    }
+                }
+
+                if (stateChangedToRunning)
+                {
+                    game.LastRunTime = DateTime.Now;
+                    OnGameStarted?.Invoke(game);
+                }
+                else if (stateChangedToStopped)
+                {
+                    OnGameStopped?.Invoke(game);
+                }
             }
+        }
+        catch
+        {
+            // 忽略单轮检测异常
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isCheckingGames, 0);
         }
     }
 
@@ -2238,9 +2564,12 @@ public class GameService : IDisposable
     /// </summary>
     public void AddGame(GameInfo game)
     {
-        if (!_games.Any(g => g.Id == game.Id))
+        lock (_gamesLock)
         {
-            _games.Add(game);
+            if (!_games.Any(g => g.Id == game.Id))
+            {
+                _games.Add(game);
+            }
         }
     }
 
@@ -2249,10 +2578,14 @@ public class GameService : IDisposable
     /// </summary>
     public void RemoveGame(string gameId)
     {
-        var game = _games.FirstOrDefault(g => g.Id == gameId);
-        if (game != null)
+        lock (_gamesLock)
         {
-            _games.Remove(game);
+            var game = _games.FirstOrDefault(g => g.Id == gameId);
+            if (game != null)
+            {
+                _games.Remove(game);
+                _runningGameIds.Remove(gameId);
+            }
         }
     }
 
@@ -2263,21 +2596,24 @@ public class GameService : IDisposable
     {
         try
         {
+            List<GameInfo> snapshot;
+            lock (_gamesLock)
+            {
+                snapshot = _games.ToList();
+            }
+
             var dir = Path.GetDirectoryName(_configPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
             {
                 Directory.CreateDirectory(dir);
             }
 
-            var json = JsonSerializer.Serialize(_games, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            var json = JsonSerializer.Serialize(snapshot, JsonOptions);
             File.WriteAllText(_configPath, json);
         }
-        catch
+        catch (Exception ex)
         {
-            // 保存失败
+            System.Diagnostics.Debug.WriteLine($"保存游戏配置失败: {ex.Message}");
         }
     }
 
@@ -2295,13 +2631,17 @@ public class GameService : IDisposable
             
             if (games != null)
             {
-                _games.Clear();
-                _games.AddRange(games);
+                lock (_gamesLock)
+                {
+                    _games.Clear();
+                    _games.AddRange(games);
+                    _runningGameIds.Clear();
+                }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // 加载失败
+            System.Diagnostics.Debug.WriteLine($"加载游戏配置失败: {ex.Message}");
         }
     }
 }

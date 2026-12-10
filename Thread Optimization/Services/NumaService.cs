@@ -35,7 +35,7 @@ public class NumaService
     private static extern bool SetThreadIdealProcessor(IntPtr hThread, uint dwIdealProcessor);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint SetThreadIdealProcessorEx(IntPtr hThread, ref PROCESSOR_NUMBER lpIdealProcessor, out PROCESSOR_NUMBER lpPreviousIdealProcessor);
+    private static extern bool SetThreadIdealProcessorEx(IntPtr hThread, ref PROCESSOR_NUMBER lpIdealProcessor, out PROCESSOR_NUMBER lpPreviousIdealProcessor);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNumaProcessorNode(byte Processor, out byte NodeNumber);
@@ -104,11 +104,11 @@ public class NumaService
             {
                 var nodeInfo = new NumaNodeInfo { NodeId = nodeId };
 
-                // 获取节点的处理器掩码
+                // 获取节点的处理器掩码（包含多处理器组偏移）
                 if (GetNumaNodeProcessorMaskEx(nodeId, out GROUP_AFFINITY affinity))
                 {
                     nodeInfo.ProcessorMask = (ulong)affinity.Mask;
-                    nodeInfo.CoreIndices = GetCoreIndicesFromMask(nodeInfo.ProcessorMask);
+                    nodeInfo.CoreIndices = GetCoreIndicesFromMask(nodeInfo.ProcessorMask, affinity.Group);
                 }
 
                 // 获取节点的可用内存
@@ -127,16 +127,17 @@ public class NumaService
     }
 
     /// <summary>
-    /// 从掩码获取核心索引列表
+    /// 从掩码和处理器组号获取全局逻辑核心索引列表
     /// </summary>
-    private List<int> GetCoreIndicesFromMask(ulong mask)
+    private List<int> GetCoreIndicesFromMask(ulong mask, ushort group = 0)
     {
         var indices = new List<int>();
+        int groupOffset = group * 64;
         for (int i = 0; i < 64; i++)
         {
             if ((mask & (1UL << i)) != 0)
             {
-                indices.Add(i);
+                indices.Add(groupOffset + i);
             }
         }
         return indices;

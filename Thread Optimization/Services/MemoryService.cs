@@ -13,25 +13,58 @@ public class MemoryService
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool EmptyWorkingSet(IntPtr hProcess);
-
-    [DllImport("psapi.dll", SetLastError = true)]
-    private static extern bool EmptyWorkingSet(IntPtr hProcess, int dwFlags);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
 
-    [DllImport("ntdll.dll", SetLastError = true)]
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool LookupPrivilegeValue(string? lpSystemName, string lpName, out LUID lpLuid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool AdjustTokenPrivileges(
+        IntPtr TokenHandle,
+        bool DisableAllPrivileges,
+        ref TOKEN_PRIVILEGES NewState,
+        int BufferLength,
+        IntPtr PreviousState,
+        IntPtr ReturnLength);
+
+    [DllImport("ntdll.dll")]
     private static extern int NtSetSystemInformation(int SystemInformationClass, IntPtr SystemInformation, int SystemInformationLength);
 
-    private const uint PROCESS_SET_QUOTA = 0x0100;
-    private const uint PROCESS_QUERY_INFORMATION = 0x0400;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LUID
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TOKEN_PRIVILEGES
+    {
+        public uint PrivilegeCount;
+        public LUID Luid;
+        public uint Attributes;
+    }
+
+    private const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
+    private const uint TOKEN_QUERY = 0x0008;
+    private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
     private const int SystemMemoryListInformation = 80;
     private const int MemoryPurgeStandbyList = 4;
+
+    private static readonly HashSet<string> SystemProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "System", "Idle", "smss", "csrss", "wininit", "services", "lsass",
+        "svchost", "dwm", "fontdrvhost", "WmiPrvSE", "SearchIndexer",
+        "SecurityHealthService", "MsMpEng", "NisSrv", "Registry",
+        "spoolsv", "audiodg", "sihost", "taskhostw", "ctfmon"
+    };
 
     #endregion
 
@@ -52,6 +85,7 @@ public class MemoryService
         try
         {
             using var process = Process.GetProcessById(processId);
+            result.ProcessName = process.ProcessName;
             
             // 记录优化前内存
             result.BeforeMemoryMB = process.WorkingSet64 / 1024.0 / 1024.0;
@@ -155,7 +189,46 @@ public class MemoryService
     }
 
     /// <summary>
-    /// 清理系统待机内存（需要管理员权限）
+    /// 为当前进程令牌启用指定特权（清理系统待机列表需要 SeProfileSingleProcessPrivilege）
+    /// </summary>
+    private static bool EnablePrivilege(string privilegeName)
+    {
+        IntPtr tokenHandle = IntPtr.Zero;
+        try
+        {
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out tokenHandle))
+                return false;
+
+            if (!LookupPrivilegeValue(null, privilegeName, out LUID luid))
+                return false;
+
+            var tp = new TOKEN_PRIVILEGES
+            {
+                PrivilegeCount = 1,
+                Luid = luid,
+                Attributes = SE_PRIVILEGE_ENABLED
+            };
+
+            if (!AdjustTokenPrivileges(tokenHandle, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero))
+                return false;
+
+            return Marshal.GetLastWin32Error() == 0;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (tokenHandle != IntPtr.Zero)
+            {
+                CloseHandle(tokenHandle);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 清理系统待机内存（需要管理员权限及 SeProfileSingleProcessPrivilege 特权）
     /// </summary>
     public SystemMemoryCleanResult CleanSystemStandbyMemory()
     {
@@ -163,32 +236,46 @@ public class MemoryService
 
         try
         {
+            // 先启用清理待机内存列表所需的进程特权
+            if (!EnablePrivilege("SeProfileSingleProcessPrivilege"))
+            {
+                result.Success = false;
+                result.ErrorMessage = "无法启用 SeProfileSingleProcessPrivilege 特权，请以管理员身份运行";
+                return result;
+            }
+
             // 获取清理前的内存状态
             var beforeInfo = GetSystemMemoryInfo();
             result.BeforeAvailableMB = beforeInfo.AvailablePhysicalMB;
 
-            // 清理待机内存列表（需要管理员权限）
+            // 清理待机内存列表
             int memoryPurge = MemoryPurgeStandbyList;
             IntPtr buffer = Marshal.AllocHGlobal(sizeof(int));
-            Marshal.WriteInt32(buffer, memoryPurge);
-
-            int status = NtSetSystemInformation(SystemMemoryListInformation, buffer, sizeof(int));
-            Marshal.FreeHGlobal(buffer);
+            int status;
+            try
+            {
+                Marshal.WriteInt32(buffer, memoryPurge);
+                status = NtSetSystemInformation(SystemMemoryListInformation, buffer, sizeof(int));
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
 
             if (status == 0)
             {
-                // 等待一下让系统处理
+                // 等待系统回收完成
                 Thread.Sleep(100);
                 
                 var afterInfo = GetSystemMemoryInfo();
                 result.AfterAvailableMB = afterInfo.AvailablePhysicalMB;
-                result.FreedMB = result.AfterAvailableMB - result.BeforeAvailableMB;
+                result.FreedMB = Math.Max(0, result.AfterAvailableMB - result.BeforeAvailableMB);
                 result.Success = true;
             }
             else
             {
                 result.Success = false;
-                result.ErrorMessage = $"NtSetSystemInformation 返回: {status}（可能需要管理员权限）";
+                result.ErrorMessage = $"NtSetSystemInformation 返回 0x{unchecked((uint)status):X8}";
             }
         }
         catch (Exception ex)
@@ -261,16 +348,7 @@ public class MemoryService
             if (process.SessionId == 0)
                 return true;
 
-            // 特定系统进程名
-            var systemProcesses = new[]
-            {
-                "System", "Idle", "smss", "csrss", "wininit", "services", "lsass",
-                "svchost", "dwm", "fontdrvhost", "WmiPrvSE", "SearchIndexer",
-                "SecurityHealthService", "MsMpEng", "NisSrv", "Registry",
-                "spoolsv", "audiodg", "sihost", "taskhostw", "ctfmon"
-            };
-
-            return systemProcesses.Contains(process.ProcessName, StringComparer.OrdinalIgnoreCase);
+            return SystemProcessNames.Contains(process.ProcessName);
         }
         catch
         {

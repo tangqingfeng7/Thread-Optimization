@@ -14,7 +14,10 @@ public class AppConfig
     public BindingMode BindingMode { get; set; } = BindingMode.Dynamic;
     public bool AutoStart { get; set; }
     public bool MinimizeToTray { get; set; } = true;
+    public bool DontAskOnClose { get; set; }
     public bool AutoApplyOnStart { get; set; }
+    public bool AutoApplyOnProcessStart { get; set; }
+    public bool EnableRuleEngine { get; set; }
     public ProcessPriorityLevel ProcessPriority { get; set; } = ProcessPriorityLevel.Normal;
     public bool ApplyToChildThreads { get; set; } = true;
     public int MonitorInterval { get; set; } = 1000;
@@ -54,7 +57,17 @@ public class AppConfig
     /// </summary>
     public ProcessRuleConfig ProcessRule { get; set; } = new();
 
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true
+    };
+
     private static string ConfigPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "ThreadOptimization",
+        "config.json");
+
+    private static string LegacyConfigPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Test",
         "config.json");
@@ -69,14 +82,12 @@ public class AppConfig
                 Directory.CreateDirectory(dir);
             }
 
-            var json = JsonSerializer.Serialize(this, new JsonSerializerOptions 
-            { 
-                WriteIndented = true 
-            });
+            var json = JsonSerializer.Serialize(this, JsonOptions);
             File.WriteAllText(ConfigPath, json);
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"保存配置失败: {ex.Message}");
         }
     }
 
@@ -84,24 +95,34 @@ public class AppConfig
     {
         try
         {
-            if (File.Exists(ConfigPath))
+            var pathToLoad = File.Exists(ConfigPath)
+                ? ConfigPath
+                : (File.Exists(LegacyConfigPath) ? LegacyConfigPath : null);
+
+            if (pathToLoad != null)
             {
-                var json = File.ReadAllText(ConfigPath);
-                return JsonSerializer.Deserialize<AppConfig>(json) ?? new AppConfig();
+                var json = File.ReadAllText(pathToLoad);
+                var config = JsonSerializer.Deserialize<AppConfig>(json) ?? new AppConfig();
+
+                // 从旧目录迁移到统一配置目录
+                if (pathToLoad == LegacyConfigPath)
+                {
+                    config.Save();
+                }
+
+                return config;
             }
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"加载配置失败: {ex.Message}");
         }
         return new AppConfig();
     }
     
     public string Export()
     {
-        return JsonSerializer.Serialize(this, new JsonSerializerOptions 
-        { 
-            WriteIndented = true 
-        });
+        return JsonSerializer.Serialize(this, JsonOptions);
     }
     
     public static AppConfig? Import(string json)
